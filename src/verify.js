@@ -10,7 +10,8 @@ import { francAll } from 'franc-min'; // open-ended vote: the 82 big languages, 
 import { francAll as francFull } from 'franc'; // head-to-head only: franc-min has no Danish, Norwegian, Finnish, Slovak..., so it can't be asked about them
 import { detectAll, supportedLanguages, toISO2 } from 'tinyld/heavy';
 import { norm, groupOf, relatedOf, relabel, englishHits, plausible, TARGET_SCRIPTS } from './engine.js';
-import { englishLike, allEnglish, sharedEntirely } from './english.js';
+import { englishLike, allEnglish, sharedEntirely, englishWords } from './english.js';
+import { targetCompetes } from './engine.js';
 import { implausible } from './alphabet.js';
 import { HARD } from './guard.js';
 
@@ -175,6 +176,7 @@ export function createVerifier(cldFallback = async () => null) {
     const duels = ['tinyld', 'cld3', 'franc'].filter((k, i) => all[i].duel);
     if (duels.length) votes.duel = duels;
     const forTarget = all.filter((x) => x.vote === 'target'), against = all.filter((x) => x.vote === 'other');
+    votes.langs = against.map((x) => x.lang).filter(Boolean); // which languages the models named (the export says how many back the detected one)
     // a confident vote the other way stops "two models agree" from deciding
     const blocked = (side) => all.some((x) => x.strong && x.vote !== 'abstain' && x.vote !== side);
     const words = text.toLowerCase().match(/\p{L}[\p{L}\p{M}'’-]*/gu) || [];
@@ -271,7 +273,12 @@ export function createVerifier(cldFallback = async () => null) {
       if (wordsOf(text) < 2 || letters(text) < 16 || sharedEntirely(text, lang)) return null;
       const c = await cld3Vote(text, eq, false), f = francVote(text, eq, false);
       if (c.vote !== 'other' || f.vote !== 'other') return null;
-      const named = kin(c.lang, f.lang) ? `both read ${langLabel(c.lang)}` : `CLD3 reads ${langLabel(c.lang)}, franc ${langLabel(f.lang)}`;
+      // (no English word in it, and tinyld head to head finds the target in every word against what the two named: "Dokument hochladen",
+      // "Kategorien verwalten", "Sonuçsuz aramalar" stay translated; "Gezielte Informationsabfrage" on a French page does not)
+      const n = wordsOf(text);
+      if (lang !== 'en' && englishWords(text, lang).en === 0 && !allEnglish(text) && [c.lang, f.lang].every((l) => l === 'en' ? false : targetCompetes(text, lang, l, related) >= n)) return null;
+      // (a language is named only when both models agree on it)
+      const named = kin(c.lang, f.lang) ? `both read ${langLabel(c.lang)}` : 'CLD3 and franc each read a different language';
       return { v: 'unsure', reason: `Needs review: two of the three models don’t read the target language (${named}); tinyld does`, votes: { tinyld: 'target', cld3: c.vote, franc: f.vote }, review: true, lean: kin(c.lang, f.lang) ? c.lang : undefined, via: 'verify' };
     }
     const c = await cld3Vote(text, eq, true), f = francVote(text, eq, true);

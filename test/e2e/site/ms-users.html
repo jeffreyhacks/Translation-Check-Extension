@@ -1,0 +1,40 @@
+<!doctype html>
+<!-- KH Admin "Users" page in Bahasa Melayu, as found in the 2.0.9 accuracy review: <html lang> still says "en", the language button shows "ms",
+     the role tabs, role badges and two accessible labels were left in English. Everything else is Malay. -->
+<html lang="en"><head><meta charset="utf-8"><title>Knowledge Harvester</title></head>
+<body>
+<header class="flex items-center justify-between border-b px-6 py-3">
+  <img src="logo.png" alt="Logo">
+  <nav aria-label="breadcrumb"><ol class="flex gap-2 text-sm"><li><a href="/admin">Papan pemuka</a></li><li>Pengguna</li></ol></nav>
+  <div class="flex gap-2">
+    <button class="rounded-md px-2 text-sm" aria-label="Language">🇲🇾 ms</button>
+    <button aria-label="Notifications (F8)" class="rounded-full p-2"><svg width="16" height="16"></svg></button>
+    <a href="/logout" class="text-sm">Log keluar</a>
+  </div>
+</header>
+<main class="p-6">
+  <h1 class="text-2xl font-semibold">Pengurusan pengguna</h1>
+  <p class="text-sm text-muted-foreground">Urus pekerja aktif, hantar jemputan baharu dan jejaki permintaan yang belum selesai.</p>
+  <div role="tablist" class="inline-flex rounded-md bg-muted p-1">
+    <button role="tab" aria-selected="true" class="rounded-sm px-3 py-1 text-sm">Employees</button>
+    <button role="tab" aria-selected="false" class="rounded-sm px-3 py-1 text-sm">Managers</button>
+    <button role="tab" aria-selected="false" class="rounded-sm px-3 py-1 text-sm">Active</button>
+  </div>
+  <table class="w-full text-sm">
+    <thead><tr><th>Nama</th><th>E-mel</th><th>Peranan</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td>Aisyah Rahman</td><td>aisyah@example.com</td><td><span class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold">Reviewer</span></td><td><span class="rounded-full px-2 text-xs">Aktif</span></td></tr>
+      <tr><td>Daniel Tan</td><td>daniel@example.com</td><td><span class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold">Contributor</span></td><td><span class="rounded-full px-2 text-xs">Aktif</span></td></tr>
+      <tr><td>Farid Hassan</td><td>farid@example.com</td><td><span class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold">employee</span></td><td><span class="rounded-full px-2 text-xs">Aktif</span></td></tr>
+    </tbody>
+  </table>
+  <section class="mt-6">
+    <h2 class="text-lg font-semibold">Jemput pengguna</h2>
+    <p class="text-sm">Hantar jemputan kepada pengguna baharu melalui e-mel. Mereka akan menerima pautan untuk mendaftar.</p>
+    <button class="rounded-md bg-primary px-4 py-2 text-sm">Hantar jemputan</button>
+    <a href="/audit" class="text-sm">Log Audit</a>
+    <a href="/projects" class="text-sm">Projek / sesi</a>
+    <button class="text-sm">Log masuk</button>
+  </section>
+</main>
+</body></html>

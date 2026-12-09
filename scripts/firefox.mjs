@@ -16,7 +16,7 @@ m.browser_specific_settings = { gecko: { id: 'translation-check@local', strict_m
 
 fs.rmSync(out, { recursive: true, force: true });
 fs.mkdirSync(out, { recursive: true });
-for (const f of ['background.js', 'content.js', 'pdfcheck.js', 'learn.js', 'popup.html', 'popup.css', 'popup.js', 'panel.html']) fs.copyFileSync(f, `${out}/${f}`);
+for (const f of ['background.js', 'content.js', 'pdfcheck.js', 'learn.js', 'report.js', 'popup.html', 'popup.css', 'popup.js', 'panel.html']) fs.copyFileSync(f, `${out}/${f}`);
 for (const d of ['icons', 'vendor']) fs.cpSync(d, `${out}/${d}`, { recursive: true });
 fs.writeFileSync(`${out}/manifest.json`, JSON.stringify(m, null, 2) + '\n');
 console.log(`Firefox build ready: ${out}/ (version ${m.version})`);

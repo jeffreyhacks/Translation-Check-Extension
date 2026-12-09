@@ -57,6 +57,13 @@ export function loadNew(html, { url = 'https://www.acmecloud.io/app', fetchMap =
   w.eval(fs.readFileSync('content.js', 'utf8'));
   return { w, bgCalls, badge, call: (msg) => new Promise((r) => contentListener(msg, null, r)) };
 }
+/** A click from the person at the mouse (isTrusted), which page scripts cannot produce: jsdom's element.click() is the scripted kind. */
+export function userClick(w, el) {
+  const ev = new w.MouseEvent('click', { bubbles: true, cancelable: true, composed: true });
+  const impl = (x) => x[Object.getOwnPropertySymbols(x).find((y) => y.description === 'impl')];
+  impl(ev).isTrusted = true;
+  impl(el)._dispatch(impl(ev));
+}
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const page = (body, lang, head = '') => `<html lang="${lang}"><head><meta property="og:site_name" content="Acme Cloud">${head}</head><body>${body}</body></html>`;
 

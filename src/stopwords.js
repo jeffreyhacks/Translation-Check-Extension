@@ -15,6 +15,7 @@ export const STOP = {
   pl: L('i w na z do nie się że jest to jak po od za dla przez oraz lub czy'),
   tr: L('ve bir bu için ile da de çok daha gibi ama en olarak veya mi'),
   id: L('dan yang di ke dari untuk dengan ini itu adalah pada tidak atau akan dalam'),
+  ms: L('dan yang di ke dari untuk dengan ini itu adalah ialah pada tidak atau akan dalam bagi oleh kepada daripada telah sudah belum boleh anda kami'),
   ru: L('и в не на что я с он как это по но из к у за от для или ли'),
 };
 export const stopHits = (words, lang) => { const s = STOP[lang]; return s ? words.filter((w) => s.has(w)).length : 0; };

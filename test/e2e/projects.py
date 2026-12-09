@@ -48,8 +48,8 @@ with sync_playwright() as p:
     un = pop.eval_on_selector_all('#list li', 'els => els.map(e => e.innerText.replace(/\\s+/g," "))')
     for x in ['Smart Service Analytics', 'Testproj123', 'Solan → Bhayla Manufacturing Transition']:
         t(f'e2e projects: "{x}" is listed as unclear', any(r.startswith(x) for r in un), un)
-    cov = pop.inner_text('#coverage'); print('   coverage:', cov)
-    t('e2e projects: the coverage line is shown', 'scanned' in cov and 'unclear' in cov, cov)
+    cov = pop.inner_text('#chips'); print('   chips:', cov)
+    t('e2e projects: the scanned total is shown', 'scanned' in cov, cov)
     hl = page.evaluate("(() => { const k = [...CSS.highlights.keys()].find(k => /-unsure$/.test(k)); return k ? [...CSS.highlights.get(k)].map(r => r.toString().trim()) : []; })()")
     t('e2e projects: unclear names are marked on the page', 'Smart Service Analytics' in hl and 'Testproj123' in hl, hl)
     # pixel check: every unclear name in the column really shows an orange wavy line (Chrome drops highlight underlines on some rows when the
@@ -79,7 +79,7 @@ with sync_playwright() as p:
     t('e2e projects: the popup follows the decision made on the page', any(r.startswith('Smart Service Analytics') for r in bad), bad)
     pop.screenshot(path=str(SHOTS) + '/popup-projects.png')
     # 2.0.7: OK only closes the card; Ignore is the separate action, and Restore brings the text back
-    nums = lambda: pop.evaluate("() => [...document.querySelectorAll('.stats b')].map(b => b.textContent).join('/') + ' ' + document.querySelector('#score').textContent + ' ' + document.querySelector('#coverage').textContent")
+    nums = lambda: pop.evaluate("() => [...document.querySelectorAll('.stats b')].map(b => b.textContent).join('/') + ' ' + document.querySelector('#score').textContent + ' ' + document.querySelector('#chips').textContent")
     def press(name, label):
         c = page.locator('td div', has_text=name).first; c.scroll_into_view_if_needed(); b = c.bounding_box()
         page.mouse.move(b['x'] + 3, b['y'] + b['height'] / 2); time.sleep(0.2); page.mouse.move(b['x'] + 15, b['y'] + b['height'] / 2); time.sleep(0.6)

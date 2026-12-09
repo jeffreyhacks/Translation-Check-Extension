@@ -30,10 +30,10 @@ async function boot(file = 'popup.html', tabUrl = 'https://shop.example.com/x', 
   w.chrome = {
     i18n: { getUILanguage: () => 'en-US' },
     storage: { local: { get: async () => store, set: async (o) => Object.assign(store, o) }, onChanged: { addListener: (f) => (storageL = f) } },
-    tabs: { query: async () => [{ id: 5, url: tabUrl }], update: async (id, o) => updates.push([id, o]),
-      sendMessage: async (id, m) => { sent.push(m); const R = o.result || RESULT; return m.type === 'scan' ? R : m.type === 'status' ? { result: null } : m.type === 'export' ? (o.export || { url: tabUrl, title: 'Shop', lang: 'es', generated: 'now', issues: R.issues.map((i) => ({ ...i, selector: 'main > p:nth-of-type(2)' })) }) : m.type === 'tc-snap' ? (o.snap ? o.snap(m) : { ok: false, why: 'hidden' }) : { ok: true }; },
-      get: async (id) => ({ id, windowId: 9 }), captureVisibleTab: async (win, opt) => { shots.push([win, opt]); if (o.shotFails) throw new Error('Either the \'<all_urls>\' or \'activeTab\' permission is required.'); return 'data:image/png;base64,AAAA'; },
-      onActivated: { addListener() {} }, onUpdated: { addListener() {} } },
+    tabs: { query: async () => [{ id: o.current || 5, url: tabUrl }], update: async (id, o) => updates.push([id, o]),
+      sendMessage: async (id, m) => { sent.push(m); if (m.type === 'scan' && o.gate) await o.gate; const R = o.result || RESULT; return m.type === 'scan' ? R : m.type === 'status' ? { result: null } : m.type === 'export' ? (o.export || { url: tabUrl, title: 'Shop', lang: 'es', generated: 'now', issues: R.issues.map((i) => ({ ...i, selector: 'main > p:nth-of-type(2)' })) }) : m.type === 'tc-snap' ? (o.snap ? o.snap(m) : { ok: false, why: 'hidden' }) : { ok: true }; },
+      get: async (id) => ({ id, windowId: 9, url: tabUrl, active: !o.away }), captureVisibleTab: async (win, opt) => { shots.push([win, opt]); if (o.leaveDuringShot) o.away = true; if (o.shotFails) throw new Error('Either the \'<all_urls>\' or \'activeTab\' permission is required.'); return 'data:image/png;base64,AAAA'; },
+      onActivated: { addListener: (f) => (o.activate = f) }, onUpdated: { addListener: (f) => (o.updated = f) } },
     scripting: { executeScript: async () => {}, registerContentScripts: async (a) => reg.push(...a), unregisterContentScripts: async () => {} },
     permissions: { request: (q) => { perms.push(q); return o.hold ? new Promise(() => {}) : Promise.resolve(permAnswer); }, remove: async (q) => { removed.push(q); return true; }, contains: async () => contains },
     runtime: { onMessage: { addListener: (f) => (msgL = f) }, getURL: (p) => 'chrome-extension://abc/' + p, sendMessage: async (m) => { runtimeSent.push(m); return {}; } },
@@ -63,6 +63,7 @@ async function boot(file = 'popup.html', tabUrl = 'https://shop.example.com/x', 
   const realFetchCount = () => { fetchN++; if (!perms.length) fetchesBeforeGrant++; };
   w.fetch = async () => (realFetchCount(), fetchOk || (o.fileGrantFixes && perms.some((q) => q.origins[0] === 'file:///*') && permAnswer) ? { ok: true, arrayBuffer: async () => new Uint8Array([37, 80, 68, 70]).buffer } : { ok: false, status: 403 });
   if (o.learn !== false) w.eval(fs.readFileSync('learn.js', 'utf8')); // loaded before popup.js, as in popup.html
+  w.eval(fs.readFileSync('report.js', 'utf8')); // loaded before popup.js, as in popup.html
   w.eval(fs.readFileSync('popup.js', 'utf8'));
   await sleep(50);
   const scanBtn = w.document.querySelector('#scan');
@@ -97,7 +98,7 @@ const chipsText = (p) => [...p.d.querySelectorAll('#chips .chip')].map((c) => c.
   t('popup: settings drawer is collapsed by default, language field is labelled', p.$('#settings').hidden && p.$('#result').hidden && /Page should be in/.test(p.$('.cap').textContent) && p.$('h1').textContent === 'Translation Check');
   p.$('#settingsBtn').click();
   t('popup: gear opens the settings drawer', !p.$('#settings').hidden && p.$('#settingsBtn').getAttribute('aria-expanded') === 'true');
-  t('popup: drawer is grouped and every option has a description', p.d.querySelectorAll('#settings .grp h2').length === 4 && p.d.querySelectorAll('#settings .opt .d').length === 11 && /Assumes very short unclear text/.test(p.$('#modeHint').textContent));
+  t('popup: drawer is grouped and every option has a description', p.d.querySelectorAll('#settings .grp h2').length === 4 && p.d.querySelectorAll('#settings .opt .d').length === 12 && /Assumes very short unclear text/.test(p.$('#modeHint').textContent));
   t('popup: drawer has strictness segments and the new model switches', p.d.querySelectorAll('input[name=mode]').length === 3 && p.$('#verify').checked && !p.$('#confirmed').checked);
   t('popup: side-panel button shown in popup', p.$('#openPanel').hidden === false);
   t('popup: button says "Check page" on web pages', p.$('#scanLabel').textContent === 'Check page');
@@ -134,12 +135,13 @@ const chipsText = (p) => [...p.d.querySelectorAll('#chips .chip')].map((c) => c.
   t('popup: CSV has selector, broken-text rows and model agreement', csv && csv.startsWith('"type"') && /main > p:nth-of-type\(2\)/.test(csv) && /"Broken text"/.test(csv) && /2\/3 models \(confirmed\)/.test(csv), csv && csv.slice(0, 200));
   p.downloads.length = 0;
   const before = p.sent.length;
-  p.$('#expHtml').click(); await sleep(80);
+  p.$('#expHtml').click(); p.$('#expGo').click(); await sleep(80);
   const html = await readBlob(p.w, p.downloads.find((d) => d instanceof p.w.Blob));
   t('popup: HTML report escapes page text', !/<img src=x/.test(html) && /&lt;img src=x/.test(html));
   const snaps = p.sent.slice(before).filter((m) => m.type === 'tc-snap');
   t('report pictures: one per finding (not for ignored rows), then the page is scrolled back', snaps.length === RESULT.issues.filter((i) => i.verdict !== 'skip').length && p.sent.slice(before).some((m) => m.type === 'tc-snap-done'), JSON.stringify(snaps));
-  t('report pictures: a column "On the page", and a finding not visible on the page says so', /<th>On the page<\/th>/.test(html) && /Not visible on the page/.test(html));
+  t('report pictures: a finding not visible on the page says so in its card (no picture)', /<p class="note">No screenshot: Not visible on the page/.test(html) && !/<img/.test(html));
+  t('report: a self-contained page (no external scripts, styles or fonts) with the script at the end of body', !/<script src|<link /.test(html) && /<script>[\s\S]*<\/script>\s*<\/body>/.test(html));
   p.$('#auto').click(); await sleep(50);
   t('popup: auto-check asks for this site only, with an origin the manifest lists as optional (https://host/*, never "*://")', p.perms.length === 1 && p.perms[0].origins.length === 1 && p.perms[0].origins[0] === 'https://shop.example.com/*' && p.store.autoSites.includes('shop.example.com'), JSON.stringify(p.perms));
   t('popup: auto-check asks the background worker to finish the setup (the popup itself does not register scripts)', p.runtimeSent.some((m) => m.type === 'tc-sync-auto') && p.reg.length === 0);
@@ -388,6 +390,39 @@ const G = {
   t('csv connectors: a marked row keeps the models\' reason next to yours', m && /^Marked untranslated by you; models: \S/.test(col(m, 'reason')), m && col(m, 'reason'));
 }
 
+// ---------- side panel: a finished check belongs to the tab and page it was started on ----------
+for (const [what, leave, said] of [['another tab was opened', (o) => { o.current = 6; o.activate(); }, /^$/], ['the page was reloaded', (o) => o.updated(5, { status: 'loading' }), /page changed/i]]) {
+  let done; const o = { gate: new Promise((r) => (done = r)) };
+  const p = await boot('panel.html', 'https://shop.example.com/x', o);
+  p.$('#scan').click(); await sleep(30);
+  leave(o); await sleep(30);
+  done(); await sleep(60);
+  t(`panel: ${what} during a check: its result is not shown`, p.$('#result').hidden && said.test(p.$('#status').textContent) && !p.$('#scan').disabled, `${p.$('#result').hidden} | ${p.$('#status').textContent}`);
+}
+
+// ---------- partial checks are shown next to the score ----------
+{
+  const p = await boot('popup.html', 'https://shop.example.com/x', { result: { ...RESULT, partial: 'Only the first 6,000 text items on this page were checked' } });
+  p.$('#scan').click(); await sleep(60);
+  const c = p.$('#chips .chip.partial');
+  t('partial chip: shown first, saying what was left out', c && c === p.$('#chips').firstElementChild && /Only the first 6,000/.test(c.textContent) && /score/.test(c.title), chipsText(p));
+  p.$('#expHtml').click(); p.$('#expGo').click(); await sleep(900);
+  const html = await readBlob(p.w, p.downloads.find((d) => d instanceof p.w.Blob));
+  t('partial report: the report says so too', /Only the first 6,000/.test(html));
+}
+
+// ---------- CSV: page text must never reach a spreadsheet as a formula ----------
+{
+  const bad = ['=HYPERLINK("https://x.example","Open")', '+1+1', '-2+3', '@SUM(A1)', '\t=1+1', '＝1+1'];
+  const issues = bad.map((text, i) => ({ id: i + 1, verdict: 'bad', kind: 'text', text, count: 1 }));
+  const p = await boot('popup.html', 'https://shop.example.com/', { export: { url: 'https://shop.example.com/', issues } });
+  p.$('#expCsv').click(); await sleep(50);
+  const csv = (await readBlob(p.w, p.downloads.find((d) => d.size))).replace(/^﻿/, '');
+  const cells = [...csv.matchAll(/"((?:[^"]|"")*)"/g)].map((m) => m[1]);
+  t('csv formulas: no cell starts with a formula character', cells.length > 0 && !cells.some((c) => /^[=+\-@\t\r＝＋－＠]/.test(c)), JSON.stringify(cells.filter((c) => /^[=+\-@\t\r＝＋－＠]/.test(c))));
+  t('csv formulas: the text itself is kept, behind an apostrophe', csv.includes(`"'=HYPERLINK(""https://x.example"",""Open"")"`) && csv.includes(`"'+1+1"`), csv.slice(0, 400));
+}
+
 // ---------- reported: German "Projekte" list — coverage, legend, ignored rows in the CSV, orange marks on by default ----------
 {
   const page = loadNew(fs.readFileSync('test/e2e/site/de-projects.html', 'utf8'), { url: 'https://knowledge-harvestor.artisanscloud.com/admin/projects' });
@@ -396,10 +431,10 @@ const G = {
   const p = await boot('popup.html', ex.url, { result: res, export: ex, store: { opts: { lang: 'de', unsure: false } } });
   t('projects popup: "Mark unclear text" is switched on once for existing settings', p.$('#unsure').checked && p.store.opts.unclearMarks === 2 && p.store.opts.unsure === true, JSON.stringify(p.store.opts));
   p.$('#scan').click(); await sleep(60);
-  const cov = p.$('#coverage');
   const s = res.stats;
-  t('projects popup: coverage line adds up', !cov.hidden && cov.textContent.startsWith(`${s.scannedN} scanned`) && cov.textContent.includes(`${s.unsureN} unclear`) && cov.textContent.includes(`${s.nameN + s.skipN} ignored`), cov.textContent);
-  t('projects popup: legend explains the underlines', /Not translated/.test(p.$('#legend').textContent) && /Unclear/.test(p.$('#legend').textContent) && p.$('#legend .lg.unsure'));
+  const num = (id) => Number(p.$(id + ' .n')?.textContent);
+  t('projects popup: the summary adds up to the scanned total', chipsText(p).includes(`${s.scannedN} scanned`) && Number(p.$('#nOk').textContent) === s.okN
+    && num('#tabBad') === s.badN && num('#tabUnsure') === s.unsureN && num('#tabSkip') === s.nameN + s.skipN + (s.assumedN || 0), `${p.$('.stats').textContent} | ${chipsText(p)}`);
   p.$('#expCsv').click(); await sleep(50);
   const csv = (await readBlob(p.w, p.downloads.find((d) => d.size))).replace(/^﻿/, '');
   const rows = csv.split('\r\n').slice(1);
@@ -415,16 +450,16 @@ const G = {
 {
   const css = fs.readFileSync('popup.css', 'utf8');
   const rules = (sel) => css.split('}').filter((r) => r.trim().startsWith(sel)).join('}');
-  t('207 css: coverage and legend use theme colours only (readable in light and dark)', !/#[0-9a-f]{3,6}/i.test(rules('.coverage') + rules('.legend')) && /\.coverage b\{color:var\(--ink\)/.test(css), rules('.coverage'));
-  t('207 css: no wavy underline or highlight in the popup legend', !/wavy|var\(--mark\)/.test(rules('.legend')));
+  t('207 css: summary and legend use theme colours only (readable in light and dark)', !/#[0-9a-f]{3,6}/i.test(rules('.stat') + rules('button.stat') + rules('.legend')), rules('.stat'));
+  t('207 css: no wavy underline or highlight in the popup legend', !/wavy|var(--mark)/.test(rules('.legend')));
   const G = { ...RESULT, stats: { ...RESULT.stats, badN: 5, scannedN: 40, skipN: 3 }, issues: [...RESULT.issues, { id: 9, verdict: 'bad', kind: 'text', text: 'Save', count: 3, occ: [{ id: 9 }, { id: 10 }, { id: 11 }], reason: 'Looks like English text', len: 4 }] };
   const p = await boot('popup.html', 'https://shop.example.com/x', { result: G });
   t('207 setting: "Card on underlined text" is on by default', p.$('#hoverCard').checked);
   p.$('#scan').click(); await sleep(60);
   t('207 scan: the setting is sent with the check', p.sent.find((m) => m.type === 'scan').hoverCard === true);
-  t('207 tabs: the Untranslated count is the number of rows, the same as the navigator', p.$('#tabBad .n').textContent === '3' && p.$('#pos').textContent === '0 / 3' && /5 places/.test(p.$('#tabBad').title), `${p.$('#tabBad .n').textContent} | ${p.$('#pos').textContent} | ${p.$('#tabBad').title}`);
-  t('207 legend: a dot and a plain label for each colour', p.d.querySelectorAll('#legend .lg i').length === 2 && /Not translated/.test(p.$('#legend .lg.bad').textContent) && /Unclear/.test(p.$('#legend .lg.unsure').textContent));
-  t('207 coverage: bold numbers with a colour dot per category', p.d.querySelectorAll('#coverage b').length >= 5 && p.d.querySelectorAll('#coverage i').length >= 4 && /^40 scanned/.test(p.$('#coverage').textContent), p.$('#coverage').textContent);
+  t('one summary: the Untranslated count is places on the page, its tooltip also gives the rows', p.$('#tabBad .n').textContent === '5' && p.$('#pos').textContent === '0 / 3' && /3 rows, 5 places/.test(p.$('#tabBad').title), `${p.$('#tabBad .n').textContent} | ${p.$('#pos').textContent} | ${p.$('#tabBad').title}`);
+  t('one summary: the list switches sit next to the score, and no other count row is left', !!p.$('.hero .stats #tabBad') && !!p.$('.hero .stats #tabSkip') && !p.$('.tabs') && !p.$('#coverage') && !p.$('#legend .lg'));
+  t('one summary: each category is named once, with one wording', (p.$('#result').textContent.match(/untranslated/gi) || []).length >= 1 && p.d.querySelectorAll('.stats .lbl').length === 6 && !/not translated/i.test(p.$('.stats').innerHTML + p.$('#legend').innerHTML + p.$('#score').title));
   p.$('#hoverCard').checked = false; p.$('#hoverCard').dispatchEvent(new p.w.Event('change')); await sleep(30);
   t('207 setting: switching it off is saved and sent to the page right away', p.store.opts.hoverCard === false && p.sent.some((m) => m.type === 'tc-hovercard' && m.on === false), JSON.stringify(p.sent.slice(-2)));
   t('207 setting: with the card off, the legend points to the row buttons', /buttons on each row/.test(p.$('#legendTip').textContent));
@@ -434,8 +469,8 @@ const G = {
 
 // ---------- 2.0.7: Ignored tab, Restore ----------
 {
-  const R = { ...RESULT, ignored: [
-    { id: 30, verdict: 'skip', kind: 'text', text: 'Customer Support Hub', reason: 'Ignored by you (the models read it as not translated: Looks like English text)', byUser: true, was: 'bad', count: 1, occ: [{ id: 30 }] },
+  const R = { ...RESULT, stats: { ...RESULT.stats, nameN: 0, skipN: 2 }, ignored: [
+    { id: 30, verdict: 'skip', kind: 'text', text: 'Customer Support Hub', reason: 'Ignored by you (the models read it as untranslated: Looks like English text)', byUser: true, was: 'bad', count: 1, occ: [{ id: 30 }] },
     { id: 31, verdict: 'skip', kind: 'text', text: 'AB-1001', reason: 'Code, number or ID (letters mixed with digits)', count: 1, occ: [{ id: 31 }] }] };
   const p = await boot('popup.html', 'https://shop.example.com/x', { result: R, store: { ignore: { global: [], sites: { 'shop.example.com': ['Customer Support Hub'] } } } });
   p.$('#scan').click(); await sleep(60);
@@ -455,11 +490,35 @@ const G = {
   const p = await boot('popup.html', 'https://shop.example.com/x', { shotFails: true, snap: () => ({ ok: true, rect: { x: 10, y: 10, w: 50, h: 12 }, vw: 800, vh: 600, dpr: 1 }) });
   p.$('#scan').click(); await sleep(60);
   shots.length = 0;
-  p.$('#expHtml').click(); await sleep(900);
+  p.$('#expHtml').click(); p.$('#expGo').click(); await sleep(900);
   const html = await readBlob(p.w, p.downloads.find((d) => d instanceof p.w.Blob));
   t('report pictures: the screenshot is of the checked tab’s window', shots.length === 1 && shots[0][0] === 9 && shots[0][1].format === 'png', JSON.stringify(shots));
   t('report pictures: when Chrome refuses the screenshot, the report still downloads and says how to get pictures', /Pictures stopped/.test(html) && /toolbar button/.test(html) && p.sent.some((m) => m.type === 'tc-snap-done'));
-  t('report pictures: the Report button works again afterwards', !p.$('#expHtml').disabled);
+  t('report pictures: the Report button works again afterwards', !p.$('#expGo').disabled);
+}
+// report pictures: only the checked tab is ever pictured (the screenshot is of whatever tab the window is showing)
+for (const [when, opts, taken] of [['before the screenshot', { away: true }, 0], ['while it is taken', { leaveDuringShot: true }, 1]]) {
+  const p = await boot('popup.html', 'https://shop.example.com/x', { ...opts, snap: () => ({ ok: true, rect: { x: 10, y: 10, w: 50, h: 12 }, vw: 800, vh: 600, dpr: 1 }) });
+  p.$('#scan').click(); await sleep(60);
+  shots.length = 0;
+  p.$('#expHtml').click(); p.$('#expGo').click(); await sleep(900);
+  const html = await readBlob(p.w, p.downloads.find((d) => d instanceof p.w.Blob));
+  t(`report pictures: tab switched ${when}: no picture of the other tab, and the report says why`, shots.length === taken && !/<img/.test(html) && /checked tab was no longer showing/.test(html) && p.sent.some((m) => m.type === 'tc-snap-done'), `${shots.length} shots; ${html.match(/Pictures[^<]*/)?.[0]}`);
+}
+{
+  // Asked: "how are these totals calculated?" The chips under the score are parts of its counts, and their descriptions say which part.
+  // (the reported popup: 46 translated incl. 6 assumed, 1 unclear, 11 ignored = 10 skipped incl. 2 accepted + 1 name, 58 scanned)
+  const R = { ...RESULT, score: 98, stats: { ...RESULT.stats, okN: 46, badN: 0, unsureN: 1, bugN: 0, nameN: 1, skipN: 10, ignoredN: 10, assumedN: 6, acceptedN: 2, learnedN: 0, scannedN: 58 }, issues: [], ignored: [] };
+  const p = await boot('popup.html', 'https://shop.example.com/x', { result: R });
+  p.$('#scan').click(); await sleep(60);
+  const chipBy = (re) => [...p.d.querySelectorAll('#chips .chip')].find((c) => re.test(c.textContent));
+  const sk = chipBy(/10 skipped/), nm = chipBy(/1 name/), as = chipBy(/6 assumed/);
+  t('totals: "skipped" is described as part of the 11 ignored, with the 2 accepted inside it, and no longer claims names', sk && /Part of the 11 ignored/.test(sk.title) && /including the 2 accepted untranslated/.test(sk.title) && !/codes, names/.test(sk.title) && /Names have their own chip/.test(sk.title), sk && sk.title);
+  t('totals: "name" is part of the ignored count', nm && /Part of the 11 ignored/.test(nm.title), nm && nm.title);
+  t('totals: "assumed" is part of the translated count', as && /Part of the 46 translated/.test(as.title), as && as.title);
+  t('totals: the Ignored count shows what it is made of', /11 places on the page = 10 skipped \+ 1 name$/.test(p.$('#tabSkip').title), p.$('#tabSkip').title);
+  t('totals: the translated count says it includes the assumed', /including 6 assumed/.test(p.$('#nOk').parentElement.title), p.$('#nOk').parentElement.title);
+  t('totals: the counts add up to the scanned chip', 46 + 0 + 1 + Number(p.$('#tabSkip .n').textContent) === 58 && /58 scanned/.test(chipsText(p)), chipsText(p));
 }
 {
   // Bug: 99% with 0 untranslated. Untranslated text you accepted is named next to the score, and the chip opens the Ignored tab.
@@ -468,7 +527,7 @@ const G = {
   const p = await boot('popup.html', 'https://shop.example.com/x', { result: R });
   p.$('#scan').click(); await sleep(60);
   const c = p.$('#chips .chip.accepted');
-  t('accepted chip: 99% with 0 untranslated says why', p.$('#score').textContent === '99%' && p.$('#nBad').textContent === '0' && c && /1 accepted untranslated/.test(c.textContent) && /still count as not translated/.test(c.title), chipsText(p));
+  t('accepted chip: 99% with 0 untranslated says why', p.$('#score').textContent === '99%' && p.$('#nBad').textContent === '0' && c && /1 accepted untranslated/.test(c.textContent) && /still count as untranslated/.test(c.title), chipsText(p));
   c.click(); await sleep(20);
   t('accepted chip: click opens the Ignored tab', p.$('#tabSkip').getAttribute('aria-selected') === 'true' && /Customer Support Hub/.test(p.$('#list').textContent));
   const q = await boot('popup.html', 'https://shop.example.com/x', { result: { ...RESULT, score: 100, stats: { ...RESULT.stats, badN: 0 } } });
@@ -482,12 +541,21 @@ const G = {
   const p = await boot('popup.html', 'https://shop.example.com/x', { result: hiPage });
   p.$('#scan').click(); await sleep(60);
   t('banner: not shown when most of the checked text is in the target, even if the warnings are mostly English', p.$('#mismatch').hidden, p.$('#mismatchText').textContent);
-  t('score: the tooltip says how it is worked out', /by length: translated ÷ \(translated \+ not translated\)/.test(p.$('#score').title), p.$('#score').title);
+  t('score: the tooltip says how it is worked out', /by length: translated ÷ \(translated \+ untranslated\)/.test(p.$('#score').title), p.$('#score').title);
   const c = p.$('#chips .chip.accepted');
   t('unconfirmed chip: hidden warnings are counted, and the chip opens the Ignored tab', c && /2 unconfirmed hidden/.test(c.textContent), chipsText(p));
   const q = await boot('popup.html', 'https://shop.example.com/x', { result: { ...hiPage, stats: { ...hiPage.stats, ok: 100 } } });
   q.$('#scan').click(); await sleep(60);
   t('banner: shown when the other language outweighs the target', !q.$('#mismatch').hidden && /Mostly English \(71% of the text\) — the page’s own language/.test(q.$('#mismatchText').textContent), q.$('#mismatchText').textContent);
+  // 2.0.9: the app says it is in Hindi (its language menu), so a mostly English page is untranslated, not a wrong target
+  const u = await boot('popup.html', 'https://shop.example.com/x', { result: { ...hiPage, appLang: 'hi', appLangFrom: 'language menu', stats: { ...hiPage.stats, ok: 100 } } });
+  u.$('#scan').click(); await sleep(60);
+  t('banner: the app set to the target language makes it "untranslated", without a "Check for" button', !u.$('#mismatch').hidden && /although the app is set to Hindi\. This page looks untranslated/.test(u.$('#mismatchText').textContent) && u.$('#mismatchFix').hidden, u.$('#mismatchText').textContent);
+  // app data (chat history, AI answers) doesn't count toward "Wrong target?"
+  const dataIssues = issues.map((i) => ({ ...i, data: true }));
+  const v = await boot('popup.html', 'https://shop.example.com/x', { result: { ...hiPage, issues: dataIssues, stats: { ...hiPage.stats, ok: 100 } } });
+  v.$('#scan').click(); await sleep(60);
+  t('banner: English app data alone never shows "Wrong target?"', v.$('#mismatch').hidden, v.$('#mismatchText').textContent);
 }
 {
   // 2.0.8 (reported: a report of 98 "Ignored" rows headed "98 issue(s)"): findings first, then "Needs review", then the skipped rows collapsed
@@ -496,24 +564,45 @@ const G = {
     { id: 1, verdict: 'bad', kind: 'text', text: 'Transparent pricing and purity', detected: 'en', reason: 'Looks like English text', count: 1, occurrences: [occ('text · Main', 'main > span')] },
     { id: 2, verdict: 'unsure', kind: 'text', text: 'Gezielte Informationsabfrage', reason: 'Needs review: two of the three models don’t read the target language', count: 1, occurrences: [occ('text · Main', 'main > span:nth-of-type(2)')] },
     { id: 3, verdict: 'skip', kind: 'text', text: 'Thème sombre', reason: 'Not confirmed by a second model (Confirmed warnings only is on)', unconfirmed: true, count: 1, occurrences: [occ('text · Main', 'main > b')] },
-    { id: 4, verdict: 'fmt', kind: 'text', text: 'Identification des points de douleur', reason: 'Wording: “points de douleur” looks like a word-for-word translation of “pain points”', count: 1, occurrences: [occ('text · Main', 'main > i')] },
+    { id: 4, verdict: 'word', kind: 'text', text: 'Identification des points de douleur', reason: 'Wording: “points de douleur” looks like a word-for-word translation of “pain points”', count: 1, occurrences: [occ('text · Main', 'main > i')] },
     { id: 5, verdict: 'skip', kind: 'text', text: '15 pt.', reason: 'Number with a unit or abbreviation (“pt.”)', count: 10, occurrences: [occ('text · Main', 'main > em')] },
     { id: 6, verdict: 'skip', kind: 'text', text: '20 pt.', reason: 'Number with a unit or abbreviation (“pt.”)', count: 15, occurrences: [occ('text · Main', 'main > em')] },
     { id: 7, verdict: 'skip', kind: 'attr', attr: 'tooltip', text: 'Start the tour', reason: 'On your ignore list', count: 2, occurrences: [occ('tooltip · Header', 'header > button'), occ('tooltip · Header', 'header > button')] },
+    { id: 8, verdict: 'fmt', kind: 'text', text: '12/03/2026', reason: 'Date written two ways on this page (12/03/2026 and 2026-03-12)', count: 1, occurrences: [occ('text · Main', 'main > time')] },
   ];
   const p = await boot('popup.html', 'https://shop.example.com/x', { export: { url: 'https://shop.example.com/x', title: 'Rubrics', lang: 'fr', generated: 'now', issues } });
   p.$('#scan').click(); await sleep(60);
   p.downloads.length = 0;
-  p.$('#expHtml').click(); await sleep(150);
+  p.$('#expHtml').click(); p.$('#expGo').click(); await sleep(150);
   const html = await readBlob(p.w, p.downloads.find((d) => d instanceof p.w.Blob));
-  t('208 report: the header counts findings, review and skipped apart (not "N issue(s)")', /1 finding · 2 to review · 1 hint · 3 skipped/.test(html) && !/issue\(s\)/.test(html), html.slice(0, 900));
+  const tileN = (id) => (html.match(new RegExp(`href="#section-${id}"[^]*?class="tile-n">(\\d+)<`)) || [])[1];
+  t('208 report: the tiles count findings, review, hints and skipped apart (not "N issue(s)")', tileN('findings') === '1' && tileN('review') === '2' && tileN('hints') === '1' && tileN('skipped') === '3' && /1 problem needs fixing before release\./.test(html) && !/issue\(s\)/.test(html), [tileN('findings'), tileN('review'), tileN('hints'), tileN('skipped')].join());
   const at = (re) => html.search(re);
-  t('208 report: findings first, then Needs review, then hints, then skipped', at(/<h2>Findings/) < at(/<h2>Needs review/) && at(/<h2>Needs review/) < at(/<h2>Format and wording hints/) && at(/<h2>Format and wording hints/) < at(/<details>/));
-  t('208 report: a warning hidden as unconfirmed is under Needs review, not Ignored', /<td>Needs review<\/td><td>Thème sombre/.test(html) && at(/Thème sombre/) < at(/<details>/));
-  t('208 report: skipped rows are collapsed, with a count per reason', /<details><summary>Skipped/.test(html) && /<li>Number with a unit or abbreviation: 2 \(25 on the page\)<\/li>/.test(html), html.slice(at(/<details>/), at(/<details>/) + 600));
+  const hints = html.slice(at(/id="section-hints"/), at(/id="section-skipped"/));
+  t('2.0.9 report: wording hints are left out, format hints stay', !/points de douleur|Wording|literal translation/.test(html) && /<h2>Format hints/.test(hints) && /12\/03\/2026/.test(hints), hints.slice(0, 900));
+  t('208 report: findings first, then Needs review, then hints, then skipped', at(/id="section-findings"/) > 0 && at(/id="section-findings"/) < at(/id="section-review"/) && at(/id="section-review"/) < at(/id="section-hints"/) && at(/id="section-hints"/) < at(/id="section-skipped"/));
+  t('208 report: a warning hidden as unconfirmed is under Needs review, not Ignored', at(/Thème sombre/) > at(/id="section-review"/) && at(/Thème sombre/) < at(/id="section-hints"/));
+  t('208 report: skipped rows are collapsed, with a count per reason', /aria-expanded="false" aria-controls="skip-list"/.test(html) && /<ul class="skip-list" id="skip-list" hidden>/.test(html) && /Skipped <span class="count">\(3 texts, 27 on the page\)/.test(html) && /<span class="reason-chip">Number with a unit or abbreviation · 2 \(25 on page\)<\/span>/.test(html), html.slice(at(/id="section-skipped"/), at(/id="section-skipped"/) + 900));
   const tip = html.slice(at(/Start the tour/));
-  t('208 report: the same place listed twice is shown once', (tip.slice(0, tip.indexOf('</tr>')).match(/<li>/g) || []).length === 1);
-  t('208 report: no pictures for skipped rows', !/<details>[\s\S]*<th>On the page<\/th>/.test(html));
+  t('208 report: the same place listed twice is shown once', (tip.slice(0, tip.indexOf('</ul>')).match(/class="sel-row"/g) || []).length === 1 && /Show 1 place</.test(tip.slice(0, 900)));
+  t('208 report: no pictures for skipped rows', !/<img/.test(html.slice(at(/id="section-skipped"/))));
+  // 2.0.9: the Report button opens a choice of sections; the choice is kept
+  t('2.0.9 report choice: all four sections on by default, the list closes after downloading', [...p.d.querySelectorAll('#reportPick input[data-inc]')].every((b) => b.checked) && p.$('#reportPick').hidden);
+  p.$('#expHtml').click();
+  t('2.0.9 report choice: Report opens the list', !p.$('#reportPick').hidden && p.$('#expHtml').getAttribute('aria-expanded') === 'true');
+  const box = (k) => p.$(`#reportPick input[data-inc="${k}"]`);
+  for (const k of ['review', 'skipped']) { box(k).checked = false; box(k).dispatchEvent(new p.w.Event('change')); }
+  t('2.0.9 report choice: the choice is saved', JSON.stringify(p.store.reportInclude) === JSON.stringify(['findings', 'hints']), JSON.stringify(p.store.reportInclude));
+  p.downloads.length = 0;
+  p.$('#expGo').click(); await sleep(150);
+  const only = await readBlob(p.w, p.downloads.find((d) => d instanceof p.w.Blob));
+  t('2.0.9 report choice: only the chosen sections are in the report, and it says what was left out', /id="section-findings"/.test(only) && /id="section-hints"/.test(only) && !/id="section-review"|id="section-skipped"|Thème sombre|15 pt\./.test(only) && /Not included in this report: Needs review, Skipped\./.test(only));
+  p.$('#expHtml').click();
+  for (const b of p.d.querySelectorAll('#reportPick input[data-inc]')) { b.checked = false; b.dispatchEvent(new p.w.Event('change')); }
+  t('2.0.9 report choice: nothing chosen, nothing to download', p.$('#expGo').disabled);
+  const q = await boot('popup.html', 'https://shop.example.com/x', { store: { reportInclude: ['skipped'] } });
+  await sleep(20);
+  t('2.0.9 report choice: a saved choice is restored when the popup opens', [...q.d.querySelectorAll('#reportPick input[data-inc]')].map((b) => b.checked).join() === 'false,false,false,true');
 }
 console.log(`\npopup: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

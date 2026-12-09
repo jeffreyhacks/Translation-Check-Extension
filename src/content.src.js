@@ -8,6 +8,7 @@ import { isStatusValue, isStatusSlot } from './status.js';
 import { matcher, forLang } from './learn.js';
 import { nonLatinTarget, latinOnly } from './scripts.js';
 import { variants, calques } from './wording.js';
+import { isAppData, appLanguage, QUOTED } from './appdata.js';
 
 (() => {
   if (window.__tcLoaded) return;
@@ -17,7 +18,7 @@ import { variants, calques } from './wording.js';
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'KBD', 'SAMP', 'TEXTAREA', 'SVG', 'MATH', 'TEMPLATE', 'IFRAME', 'CANVAS']);
   const SKIP_SEL = 'script,style,noscript,code,pre,kbd,samp,textarea,svg,math,template,iframe,canvas';
   const NO_TRANSLATE = '[translate="no"],.notranslate,[contenteditable=""],[contenteditable="true"]';
-  const URLISH = /^(https?:\/\/|www\.)\S+$|^\S+@\S+\.\S+$/i;
+  const URLISH = /^(https?:\/\/|www\.)\S+$|^\S[^\s@]*@\S+\.\S+$/i; // (quick on long strings too)
   const MAX_ITEMS = 6000;
   const ACCOUNT = /(admin|user|employee|manager|staff|test|demo|dev|support|team|bot|guest|owner|member|agent|trainer|trainee)/;
   // Every copy of this script marks the page under its own private names. A copy from before an extension update keeps running in tabs that
@@ -26,11 +27,12 @@ import { variants, calques } from './wording.js';
   // update; under the old names a stale copy in a tab that wasn't reloaded erased this check's highlights as soon as the page changed.
   const NS = 'tc2-' + Math.random().toString(36).slice(2, 8).padEnd(6, '0');
   const A_STYLE = 'data-tc2-style', A_FLAG = 'data-tc2-flag', A_FOCUS = 'data-tc2-focus';
-  const K = { bad: NS + '-bad', unsure: NS + '-unsure', bug: NS + '-bug', fmt: NS + '-fmt', focus: NS + '-focus' };
-  const MARK_KEY = /^tc2?-(?:[a-z0-9]{6}-)?(?:bad|unsure|bug|fmt|spell|layout|focus)$/; // names any version of this extension has used (spell/layout: older 2.0.6 builds)
-  const RANK = { fmt: 1, unsure: 2, bad: 3, bug: 4 };
+  const K = { bad: NS + '-bad', unsure: NS + '-unsure', bug: NS + '-bug', fmt: NS + '-fmt', word: NS + '-word', focus: NS + '-focus' };
+  const MARK_KEY = /^tc2?-(?:[a-z0-9]{6}-)?(?:bad|unsure|bug|fmt|word|spell|layout|focus)$/; // names any version of this extension has used (spell/layout: older 2.0.6 builds)
+  const RANK = { fmt: 1, word: 1, unsure: 2, bad: 3, bug: 4 };
   // Hints that never change whether text counts as translated: listed in their own tab, not in the score or the toolbar badge.
-  const HINTS = new Set(['fmt']);
+  // hints: never in the score; format (dates, numbers, prices) and wording (word-for-word translations, one label written two ways) are apart
+  const HINTS = new Set(['fmt', 'word']);
 
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const clean = (s) => s.replace(/\s+/g, ' ').trim();
@@ -40,10 +42,11 @@ import { variants, calques } from './wording.js';
   const send = (m) => { try { const p = api.runtime.sendMessage(m); return p && p.then ? p : Promise.resolve(p); } catch (e) { return Promise.reject(e); } };
   const quiet = (m) => send(m).catch(() => {});
 
-  let state = null, last = null, seq = 0, busy = false, again = false, timer = 0, firstChange = 0, langDirty = false, sweeping = 0;
+  let state = null, last = null, seq = 0, chain = Promise.resolve(), timer = 0, firstChange = 0, langDirty = false, sweeping = 0;
   let visCache = new WeakMap(), blockCache = new WeakMap(), ctxCache = new WeakMap();
   const vcache = new Map(), targets = new Map(), styled = new Map(), marks = new Map();
-  let observers = [], observed = new WeakSet();
+  let observers = [];
+  const watching = new Map(); // watched root -> its observer
   const dirty = new Set();
 
   // ---------- Collection (time-sliced; pierces open shadow roots and same-origin iframes) ----------
@@ -78,16 +81,26 @@ import { variants, calques } from './wording.js';
     !e.closest('[role="tooltip"],[data-radix-popper-content-wrapper]');
   const inOpenTip = (el) => { const w = el && el.closest && el.closest('[data-radix-popper-content-wrapper]'); return !!(w && w.querySelector('[role="tooltip"]')); };
   const settle = () => new Promise((r) => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(() => requestAnimationFrame(go)); setTimeout(go, 80); });
-  async function readTooltips(root, p, out) {
+  // Focusing runs the page's own focus and blur handlers, so each button is opened once per check (its text is kept), and a live update never
+  // opens one while something on the page has focus: someone may be typing there or have a menu open.
+  const tipKey = (e) => `${clean(e.textContent || '')}|${e.getAttribute('aria-label') || ''}`;
+  const inUse = (doc) => [document, doc].some((d) => d.activeElement && d.activeElement !== d.body && d.activeElement !== d.documentElement);
+  async function readTooltips(root, p, out, live) {
     if (!root.querySelectorAll) return;
     const doc = root.ownerDocument || root;
     const trig = [...root.querySelectorAll(TIP_TRIGGER)].filter((e) => isTipTrigger(e) && !blocked(e) && visible(e)).slice(0, 300);
-    if (!trig.length) return;
+    const unread = [];
+    for (const e of trig) {
+      const known = state.tips.get(e);
+      if (!known || known.key !== tipKey(e)) unread.push(e);
+      else if (known.text && out.length < MAX_ITEMS && collectable(known.text, p)) out.push({ kind: 'attr', attr: 'tooltip', text: known.text, el: e });
+    }
+    if (!unread.length || (live && inUse(doc))) return;
     const prev = doc.activeElement;
     sweeping++;
     try {
-      for (const e of trig) {
-        if (out.length >= MAX_ITEMS) break;
+      for (const e of unread) {
+        if (out.length >= MAX_ITEMS || (live && inUse(doc))) break;
         let text = '';
         try {
           e.focus({ preventScroll: true });
@@ -97,11 +110,12 @@ import { variants, calques } from './wording.js';
           if (tip && tip.getAttribute('role') === 'tooltip') text = clean(tip.textContent || '');
         } catch (err) { /* a button that can't take focus */ }
         try { e.blur(); } catch (err) { /* ignore */ }
+        state?.tips.set(e, { key: tipKey(e), text });
         // (the same text already read from one of its attributes, a title or data-tooltip, is the same tooltip: listed once)
         if (text && collectable(text, p) && !attrSeen(e, text)) { out.push({ kind: 'attr', attr: 'tooltip', text, el: e }); seeAttr(e, text); }
       }
     } finally {
-      try { if (prev && prev !== doc.body && prev.isConnected && prev.focus) prev.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+      try { if (!inUse(doc) && prev && prev !== doc.body && prev.isConnected && prev.focus) prev.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
       await settle();
       observers.forEach((o) => o.takeRecords()); // the tooltips we opened and closed are not page changes
       sweeping--;
@@ -114,11 +128,11 @@ import { variants, calques } from './wording.js';
   const collectable = (t, p) => t.length >= 2 && !URLISH.test(t) && (/\p{L}/u.test(t) || /[{%]/.test(t) || (p.hints ? /\d/ : /\d[/.:-]\d/).test(t)); // (dates and times are always checked)
   const blocked = (el) => !!(el.closest && (el.closest(NO_TRANSLATE) || el.closest(SKIP_SEL)));
 
-  async function collectFrom(root, p, out, scope, depth = 0) {
+  async function collectFrom(root, p, out, scope, depth = 0, live = false) {
     if (root.nodeType === 1 && blocked(root)) return;
     scope.roots.add(root);
     const doc = root.ownerDocument || root;
-    const shadows = [], frames = [];
+    const shadows = root.shadowRoot ? [root.shadowRoot] : [], frames = [];
     const walker = doc.createTreeWalker(root, 5, {
       acceptNode(n) {
         if (n.nodeType === 1) {
@@ -155,9 +169,9 @@ import { variants, calques } from './wording.js';
         }
       }
     }
-    await readTooltips(root, p, out);
-    for (const sr of shadows) await collectFrom(sr, p, out, scope, depth);
-    if (depth < 3) for (const f of frames) { try { const b = f.contentDocument && f.contentDocument.body; if (b) await collectFrom(b, p, out, scope, depth + 1); } catch (e) { /* cross-origin */ } }
+    await readTooltips(root, p, out, live);
+    for (const sr of shadows) await collectFrom(sr, p, out, scope, depth, live);
+    if (depth < 3) for (const f of frames) { try { const b = f.contentDocument && f.contentDocument.body; if (b) await collectFrom(b, p, out, scope, depth + 1, live); } catch (e) { /* cross-origin */ } }
   }
 
   // Names that belong to this site and must never be "translated" (hostname labels, og:site_name…)
@@ -205,13 +219,23 @@ import { variants, calques } from './wording.js';
       // read, and so English you accepted still counts against the score: OK never turns untranslated text into translated text.
       // (Ignored terms inside longer text are still masked there, as before.)
       if (state.okSet.has(nk(it.text))) it.accepted = true;
-      let m = mask(it.text, p.lang, it.accepted ? state.baseRe : termRe);
+      // quoted text inside an interface string is data (a question a person typed, a title): the template around it is what is judged
+      // ("Eingabe erforderlich: “what can you tell me…”" is German), as long as enough of it is left
+      let src = it.text;
+      QUOTED.lastIndex = 0;
+      if (QUOTED.test(src)) { QUOTED.lastIndex = 0; const rest = src.replace(QUOTED, ' ').replace(/\s+/g, ' ').trim(); if ((rest.match(/\p{L}/gu) || []).length >= 6) { src = rest; it.quoted = true; } }
+      QUOTED.lastIndex = 0;
+      let m = mask(src, p.lang, it.accepted ? state.baseRe : termRe);
       // On a page in another script, a one-word BrandCase title ("HomeIoT", "TrueCost") is judged as it is instead of being skipped as a brand:
       // built-in brands (WhatsApp, YouTube…) are still recognised as names, anything else is listed for a decision.
       if (p.lang !== 'en' && latinOnly(it.text) && !(termRe && termRe.test(it.text))) {
         if (!/\p{L}\p{M}*\p{L}/u.test(m.text) && /^[A-Z]?[a-z]+(?:[A-Z][a-z0-9]*)+$/.test(it.text)) { m = { text: it.text, nameLike: true }; it.title = true; }
         // a short title that masking cut down to one word ("Home IOT" -> "Home") is judged whole: the single word left says nothing
         else if (!nonLatinTarget(p.lang) && m.removed && words(it.text) >= 2 && words(it.text) <= 4 && words(m.text) === 1 && !/\d/.test(it.text)) { it.jPart = m.text; m = { text: it.text, nameLike: true }; it.title = true; }
+      }
+      // the word "Logo" (alt text or the label of a logo image) is the same in most languages: set aside, never a finding on every page
+      if (/^logo$/i.test(it.text.trim()) || (it.kind === 'attr' && it.attr === 'alt' && /^(?:[\p{L}\d .&-]{1,40} )?logo$/iu.test(it.text.trim()))) {
+        it.base = { v: 'skip', reason: 'Logo image label (“Logo” is the same in most languages)' }; it.j = ''; it.len = 0; keep.push(it); continue;
       }
       if (!/\p{L}\p{M}*\p{L}/u.test(m.text)) {
         if (it.fmt || dateStyle(it.text)) { it.base = { v: 'skip', reason: 'Date or time (its format is checked under Format)' }; it.j = ''; it.len = 0; it.dateOnly = true; keep.push(it); continue; }
@@ -220,6 +244,7 @@ import { variants, calques } from './wording.js';
         continue;
       }
       it.j = m.text; it.nameLike = m.nameLike; it.len = m.text.length;
+      if (isAppData(it.el || it.node.parentElement || it.node.parentNode?.host, it.text)) it.data = true; // chat, AI answers, long text in a table cell
       keep.push(it);
     }
     return { keep, ign };
@@ -227,9 +252,9 @@ import { variants, calques } from './wording.js';
 
   // Lowercase or uppercase only, so a Title-case word ("Hi", "No") on a button is still judged as a word.
   function langCodeLabel(it, p) {
-    const t = it.text.trim();
+    const t = it.text.replace(/[\u{1F1E6}-\u{1F1FF}\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}]/gu, ' ').trim(); // a flag before the code ("🇩🇪 de")
     if (!/^(?:[a-z]{2,3}|[A-Z]{2,3}(?:[\s_|/-]+[A-Z]{2,3})?|[a-z]{2,3}(?:[_-][A-Za-z]{2})?)$/.test(t)) return false;
-    const own = new Set([p.lang, (document.documentElement.lang || '').toLowerCase().split('-')[0]].filter(Boolean));
+    const own = new Set([p.lang, (document.documentElement.lang || '').toLowerCase().split('-')[0], state?.appLang?.lang].filter(Boolean));
     if (!t.toLowerCase().split(/[\s_|/-]+/).some((c) => own.has(c))) return false;
     const el = it.el || it.node?.parentElement || it.node?.parentNode?.host;
     return !!el?.closest?.('button, a, option, select, summary, [role=button], [role=menuitem], [role=option], [role=tab], [aria-haspopup]');
@@ -317,7 +342,7 @@ import { variants, calques } from './wording.js';
     }
   }
 
-  // ---------- Source-language comparison (hreflang alternates, same-origin only) ----------
+  // ---------- Source-language comparison (hreflang alternates; another origin only if the browser's cross-origin rules allow it) ----------
   function pickSource(lang) {
     // Only an English or x-default alternate can be a "source". Any other language (e.g. the first hreflang listed) is not.
     const here = location.href.split('#')[0];
@@ -336,9 +361,9 @@ import { variants, calques } from './wording.js';
       const ctl = new AbortController();
       const to = setTimeout(() => ctl.abort(), 7000);
       const res = await fetch(alt.href, { credentials: 'omit', signal: ctl.signal });
-      clearTimeout(to);
       if (!res.ok) throw new Error('http');
       const html = await res.text();
+      clearTimeout(to);
       if (html.length > 4e6) throw new Error('large');
       const doc = new DOMParser().parseFromString(html, 'text/html');
       const set = new Set(), long = [];
@@ -531,6 +556,7 @@ import { variants, calques } from './wording.js';
 
   // Interface controls whose text is a label, never a name or title.
   const CONTROL = new Set(['tab', 'button', 'menu item', 'option', 'table header']);
+  const NEVER_ASSUME = new Set([...CONTROL, 'heading', 'placeholder', 'accessible label', 'badge']);
 
   const ruleWords = (r) => (r.type === 'slot' ? `text in ${r.value}` : r.type === 'shape' ? `${r.value}s` : `“${r.value}”`);
 
@@ -561,7 +587,22 @@ import { variants, calques } from './wording.js';
       // Balanced assumes only very short unclear text (one or two short words) is translated; a longer phrase that stays unclear is listed,
       // never counted as translated without evidence ("Smart Service Analytics" used to disappear this way). Relaxed assumes everything.
       const shortOne = words(it.j) <= 2 && (it.j.match(/\p{L}/gu) || []).length < 16;
-      if (it.base.v === 'unsure' && assume && !it.hold && (state.p.mode === 'relaxed' || shortOne)) { it.v = { v: 'ok', assumed: true }; state.assumedN++; } else it.v = it.base;
+      // Never assumed: text with an English-only word in it (in the English word list and not the target's), and on the labels of the interface
+      // itself (tabs, buttons, headings, column headers, placeholders) text made only of English words. An English label there is exactly
+      // what the check is for (2.0.9 review: "Employees", "Continue" were assumed translated). "Typ", "Name", "Dashboard" still are.
+      const el = it.kind === 'text' ? it.node.parentElement || it.node.parentNode?.host : it.el;
+      const label = it.base.v === 'unsure' && state.p.mode !== 'relaxed' && (it.base.enOnly ||
+        (it.base.enVocab && !it.base.shared && NEVER_ASSUME.has(kindOf(el, it.kind === 'attr' ? it.attr : undefined)) && otherVotes(it.base) >= 1));
+      if (it.base.v === 'unsure' && assume && !it.hold && !label && (state.p.mode === 'relaxed' || shortOne)) { it.v = { v: 'ok', assumed: true, votes: it.base.votes, modelReason: it.base.reason }; state.assumedN++; } else it.v = it.base;
+    }
+    // Interface only: app data (chat messages, AI answers, long text in table cells and cards) is set aside, counted on its own, out of the score
+    state.dataN = 0;
+    for (const it of state.items) {
+      if (!it.data || it.v.v === 'bug' || it.v.v === 'skip') continue;
+      if (!state.p.interfaceOnly) continue;
+      if (it.v.assumed) state.assumedN--;
+      state.dataN++;
+      it.v = { v: 'skip', reason: 'App data, not interface text (Interface only is on)', data: true, was: it.v.assumed ? 'unsure' : it.v.v, votes: it.v.votes, detected: it.v.detected };
     }
     // Text the person marked as untranslated (from the Unclear list) is listed as untranslated on every check, whatever the models say.
     const marked = new Set(state.p.marked.map(nk));
@@ -579,7 +620,7 @@ import { variants, calques } from './wording.js';
       if (!it.accepted || it.v.v === 'bug' || it.v.v === 'ok') continue; // (text in the page's language stays translated)
       if (it.v.assumed) state.assumedN--;
       const was = it.v.assumed ? 'unsure' : it.v.v;
-      const what = { bad: 'not translated', unsure: 'unclear', ok: 'translated', name: 'a name', skip: 'a code or ID' }[was] || was;
+      const what = { bad: 'untranslated', unsure: 'unclear', ok: 'translated', name: 'a name', skip: 'a code or ID' }[was] || was;
       const why = was === 'skip' && it.v.reason ? `Ignored by you (already set aside: ${it.v.reason})` : `Ignored by you (the models read it as ${what}${it.v.reason && !it.v.assumed && was !== 'skip' ? ': ' + it.v.reason : ''})`;
       it.v = { v: 'skip', reason: why, accepted: true, was, votes: it.v.votes, detected: it.v.detected };
     }
@@ -599,11 +640,13 @@ import { variants, calques } from './wording.js';
       ::highlight(${K.unsure}){background-color:rgba(232,89,12,.02);text-decoration:underline wavy #e8590c 1px}
       ::highlight(${K.bug}){background-color:rgba(190,60,255,.45);color:#111;text-decoration:underline wavy #7a1fa2}
       ::highlight(${K.fmt}){text-decoration:underline dotted #0f9d8a}
+      ::highlight(${K.word}){text-decoration:underline dotted #3b5bdb}
       ::highlight(${K.focus}){background-color:#d7263d;color:#fff}
       [${A_FLAG}="${NS}:bad"]{outline:2px dashed #d7263d!important;outline-offset:2px!important}
       [${A_FLAG}="${NS}:unsure"]{outline:2px dotted #e8590c!important;outline-offset:2px!important}
       [${A_FLAG}="${NS}:bug"]{outline:2px dashed #7a1fa2!important;outline-offset:2px!important}
       [${A_FLAG}="${NS}:fmt"]{outline:2px dotted #0f9d8a!important;outline-offset:2px!important}
+      [${A_FLAG}="${NS}:word"]{outline:2px dotted #3b5bdb!important;outline-offset:2px!important}
       [${A_FOCUS}="${NS}"]{box-shadow:0 0 0 4px rgba(215,38,61,.5)!important}`;
     (rootNode.nodeType === 9 ? rootNode.head || rootNode.documentElement : rootNode).appendChild(s);
     styled.set(rootNode, s);
@@ -612,8 +655,8 @@ import { variants, calques } from './wording.js';
   function marksFor(win) {
     let m = marks.get(win);
     if (!m) {
-      m = { bad: new win.Highlight(), unsure: new win.Highlight(), bug: new win.Highlight(), fmt: new win.Highlight() };
-      m.bug.priority = 5; m.bad.priority = 4; m.unsure.priority = 2; m.fmt.priority = 1;
+      m = { bad: new win.Highlight(), unsure: new win.Highlight(), bug: new win.Highlight(), fmt: new win.Highlight(), word: new win.Highlight() };
+      m.bug.priority = 5; m.bad.priority = 4; m.unsure.priority = 2; m.fmt.priority = 1; m.word.priority = 1;
       marks.set(win, m);
     }
     return m;
@@ -654,17 +697,17 @@ import { variants, calques } from './wording.js';
     resetMarks();
     purgeForeign();
     targets.clear(); hoverOf = new WeakMap(); hideCard(true);
-    const stats = { ok: 0, bad: 0, unsure: 0, bug: 0, fmt: 0, name: 0, skip: 0, okN: 0, badN: 0, unsureN: 0, bugN: 0, fmtN: 0, nameN: 0, skipN: 0, assumedN: state.assumedN, ignoredN: state.ignoredN, learnedN: state.learnedN };
+    const stats = { ok: 0, bad: 0, unsure: 0, bug: 0, fmt: 0, word: 0, name: 0, skip: 0, okN: 0, badN: 0, unsureN: 0, bugN: 0, fmtN: 0, wordN: 0, nameN: 0, skipN: 0, assumedN: state.assumedN, ignoredN: state.ignoredN, learnedN: state.learnedN };
     const issues = [], ignored = [];
     let id = 0;
     // Ignored text (names, codes, technical terms, ignored terms) is never highlighted, but it is listed with its reason in the export, so every
     // text item the check found ends up in exactly one category.
-    const addIgnored = (it, reason) => {
+    const addIgnored = (it, reason, extra) => {
       const myId = ++id;
       targets.set(myId, it);
       // byUser: on your ignore list (Ignore in the popup or on the page), so it can be restored; was: its tab before you ignored it
       const byUser = !!it.v?.accepted || /^On your ignore list/.test(reason || '');
-      ignored.push({ id: myId, verdict: 'skip', kind: it.kind, attr: it.attr, reason, text: it.text.slice(0, 300), len: it.text.length, votes: it.v?.votes, byUser, was: it.v?.was, detected: it.v?.detected, unconfirmed: !!it.v?.unconfirmed, learned: !!it.v?.learned });
+      ignored.push({ id: myId, verdict: 'skip', kind: it.kind, attr: it.attr, reason, text: it.text.slice(0, 300), len: it.text.length, votes: it.v?.votes, byUser, was: it.v?.was, detected: it.v?.detected, unconfirmed: !!it.v?.unconfirmed, learned: !!it.v?.learned, ...(it.v?.data ? { data: true } : {}), ...extra });
     };
     const add = (it, verdict, reason, detected, extra) => {
       const myId = ++id;
@@ -699,18 +742,22 @@ import { variants, calques } from './wording.js';
       // the language the models leaned to, when no verdict names one ("Document Repo": two models said English, but it stayed unclear)
       if (v.v === 'name') addIgnored(it, v.kind === 'id' ? 'User name or ID' : v.reason || 'Looks like a name'); // names are counted, never highlighted
       else if (v.v === 'skip') addIgnored(it, v.reason);
-      else if (v.v !== 'ok') add(it, v.v, v.reason, v.detected || v.lean || v.was?.detected || v.other);
+      // assumed translated (Balanced, Relaxed): counted as translated, but listed under Ignored with the reason so it can be reviewed
+      else if (v.assumed) addIgnored(it, `Assumed translated (the models could not place it${v.modelReason ? ': ' + v.modelReason : ''}; the rest of the page is translated)`, { assumed: true });
+      else if (v.v !== 'ok') add(it, v.v, v.reason, v.detected || v.lean || v.was?.detected || v.other, { ...(it.data ? { data: true } : {}), ...(v.dictionary ? { dictionary: true } : {}), ...(v.detectedN != null && v.detected ? { detectedN: v.detectedN } : {}) });
       const inLang = v.v === 'ok' || v.v === 'unsure';
-      const fmt = [...(it.fmt || []), ...(mixedDates && dateStyle(it.text) ? [mixedDates] : []),
-        ...(inLang && it.wording ? it.wording : []),
-        ...(inLang && twoWays.has(it.text) ? [`Wording: written two ways on this page, “${it.text}” and “${twoWays.get(it.text)}”`] : [])];
+      const fmt = [...(it.fmt || []), ...(mixedDates && dateStyle(it.text) ? [mixedDates] : [])];
       for (const f of fmt) { stats.fmtN++; add(it, 'fmt', f); }
+      // wording is not a format: a word-for-word translation is a translation problem, listed under its own Wording count
+      const word = [...(inLang && it.wording ? it.wording : []),
+        ...(inLang && twoWays.has(it.text) ? [`Wording: written two ways on this page, “${it.text}” and “${twoWays.get(it.text)}”`] : [])];
+      for (const f of word) { stats.wordN++; add(it, 'word', f); }
     }
     for (const win of marks.keys()) {
       const m = marks.get(win), reg = win.CSS.highlights;
-      for (const k of ['bad', 'unsure', 'bug', 'fmt']) if (m[k].size) reg.set(K[k], m[k]);
+      for (const k of ['bad', 'unsure', 'bug', 'fmt', 'word']) if (m[k].size) reg.set(K[k], m[k]);
     }
-    const order = { bug: 0, bad: 1, unsure: 2, fmt: 3 };
+    const order = { bug: 0, bad: 1, unsure: 2, word: 3, fmt: 4 };
     const groups = group(issues);
     groups.sort((a, b) => order[a.verdict] - order[b.verdict] || b.len - a.len);
     state.allIssues = groups.slice(0, 5000);
@@ -720,6 +767,10 @@ import { variants, calques } from './wording.js';
     stats.ignoredN = state.items.filter((it) => it.v.v === 'skip' && !it.dateOnly && !it.v.unconfirmed && !/learned/.test(it.v.reason || '') && nodeOf(it).isConnected).length;
     // warnings hidden by "Confirmed warnings only": their own chip, so the hidden count is visible
     stats.unconfirmedN = state.items.filter((it) => it.v.v === 'skip' && it.v.unconfirmed && nodeOf(it).isConnected).length;
+    // app data: set aside with Interface only, otherwise counted as usual but told apart (the "Wrong target?" banner looks at interface text only)
+    stats.dataN = state.items.filter((it) => it.data && nodeOf(it).isConnected).length;
+    stats.dataSkippedN = state.items.filter((it) => it.v.data && nodeOf(it).isConnected).length;
+    stats.ignoredN -= stats.dataSkippedN; // (they have a chip of their own)
     stats.scannedN = stats.okN + stats.badN + stats.unsureN + stats.bugN + stats.nameN + stats.skipN; // every text item, in exactly one category
     for (const g of groups.slice(0, 300)) withContext(g, 12);
     // English you OK'd is still English on the page: it stays in the score (as not translated), it just isn't listed as a problem any more
@@ -732,11 +783,13 @@ import { variants, calques } from './wording.js';
     const pct = judged ? Math.round((stats.ok / judged) * 100) : null;
     last = {
       lang: p.lang, requested: p.requested, mode: p.mode, host: location.hostname, pageLang: document.documentElement.lang || '', stats, auto: state.auto,
+      appLang: state.appLang?.lang || '', appLangFrom: state.appLang?.from || '', interfaceOnly: !!p.interfaceOnly,
       score: pct === 100 && stats.bad + acceptedBad > 0 ? 99 : pct,
       issues: groups.slice(0, 300).map((i) => ({ ...i, text: i.text.slice(0, 160) })), truncated: Math.max(0, groups.length - 300),
       // the Ignored tab: what you ignored first (it can be restored), then names, codes, technical terms and dates, each with its reason
       ignored: [...state.allIgnored].sort((a, b) => (b.byUser ? 1 : 0) - (a.byUser ? 1 : 0)).slice(0, 300).map((g) => ({ ...withContext(g, 12), text: g.text.slice(0, 160) })),
       source: state.sourceInfo, models: state.models, live: p.live && !!observers.length,
+      partial: state.partial ? `Only the first ${MAX_ITEMS.toLocaleString('en')} text items on this page were checked` : undefined,
     };
   }
 
@@ -789,7 +842,7 @@ import { variants, calques } from './wording.js';
 
   function clearAll() {
     clearTimeout(timer); clearTimeout(lateTimer); firstChange = 0; dirty.clear(); unfocus(); hideCard(true);
-    observers.forEach((o) => o.disconnect()); observers = []; observed = new WeakSet();
+    observers.forEach((o) => o.disconnect()); observers = []; watching.clear();
     resetMarks();
     purgeForeign();
     for (const s of styled.values()) s.remove();
@@ -906,9 +959,7 @@ import { variants, calques } from './wording.js';
     if (stale.length || dirty.size || timer) {
       clearTimeout(timer); timer = 0; firstChange = 0;
       for (const it of stale) dirty.add(it.node.parentElement || it.node.parentNode?.host || null);
-      for (let k = 0; busy && k < 100; k++) await new Promise((r) => setTimeout(r, 50));
-      await refresh();
-      for (let k = 0; busy && k < 100; k++) await new Promise((r) => setTimeout(r, 50));
+      await refresh(); // queued: runs after any check or re-check already under way, so it reads their results
       if (!state) return { issues: [] };
     }
     ctxCache = new WeakMap(); blockCache = new WeakMap();
@@ -925,10 +976,10 @@ import { variants, calques } from './wording.js';
   }
 
   // ---------- "Page's own language": declared, unless the page's text is clearly in another language (see pageLanguage in the worker) ----------
-  async function pageLanguage(texts, declared) {
+  async function pageLanguage(texts, declared, app) {
     const long = [...new Set(texts)].filter((t) => t.length >= 30).sort((a, b) => b.length - a.length).slice(0, 80);
     let r = null;
-    try { r = await send({ type: 'tc-pagelang', texts: long, declared }); } catch (e) { /* older worker */ }
+    try { r = await send({ type: 'tc-pagelang', texts: long, declared, app: app?.lang || '', appFrom: app?.from || '' }); } catch (e) { /* older worker */ }
     return r && 'lang' in r ? r : { lang: declared, declared, detected: '', share: 0 };
   }
   // In live mode, a change of <html lang> also counts as a page change (some apps do update it when the interface language switches).
@@ -997,7 +1048,8 @@ import { variants, calques } from './wording.js';
     root.querySelector('.r').textContent = i.reason || 'Too short or ambiguous to judge';
     root.querySelector('.m').textContent = agreeText(i);
     const btns = root.querySelector('.b');
-    const btn = (label, cls, title, fn) => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.title = title; b.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); hideCard(true); fn(); }); btns.append(b); };
+    // (isTrusted: only a real click or key press decides, never a script of the page)
+    const btn = (label, cls, title, fn) => { const b = document.createElement('button'); b.textContent = label; b.className = cls; b.title = title; b.addEventListener('click', (e) => { if (!e.isTrusted) return; e.preventDefault(); e.stopPropagation(); hideCard(true); fn(); }); btns.append(b); };
     const text = t.text;
     // OK only closes the card: the text keeps its underline, its tab and its counts. Changing its status takes a button that says so.
     if (i.marked) btn('Unmark', '', 'Undo your mark: back to what the language models said (Unclear)', () => decide('unmark', text));
@@ -1044,8 +1096,7 @@ import { variants, calques } from './wording.js';
     timer = setTimeout(() => { timer = 0; firstChange = 0; refresh(); }, Math.max(0, Math.min(QUIET, firstChange + MAX_WAIT - now)));
   }
   function observe(root) {
-    if (observed.has(root)) return;
-    observed.add(root);
+    if (watching.has(root)) return;
     const mo = new MutationObserver((records) => {
       if (orphaned()) return retire();
       if (sweeping) return; // our own opening and closing of tooltips
@@ -1060,6 +1111,18 @@ import { variants, calques } from './wording.js';
     });
     mo.observe(root, { childList: true, subtree: true, characterData: true });
     observers.push(mo);
+    watching.set(root, mo);
+  }
+
+  // Shadow roots and frames that left the page are no longer watched or kept in memory (they are picked up again if they come back).
+  function prune() {
+    for (const r of state.scope.roots) {
+      if (r.isConnected && (r.ownerDocument || r).defaultView) continue;
+      const mo = watching.get(r);
+      if (mo) { mo.disconnect(); observers = observers.filter((o) => o !== mo); watching.delete(r); }
+      styled.get(r)?.remove(); styled.delete(r);
+      state.scope.roots.delete(r);
+    }
   }
 
   // After the extension is reloaded or updated, this copy keeps running in the tab but can no longer reach the extension. It then stops for
@@ -1068,14 +1131,21 @@ import { variants, calques } from './wording.js';
   const orphaned = () => { if (!BORN_AS) return false; try { return !api.runtime?.id; } catch (e) { return true; } }; // had an extension, lost it
   function retire() {
     clearTimeout(timer); firstChange = 0; dirty.clear();
-    observers.forEach((o) => o.disconnect()); observers = [];
+    observers.forEach((o) => o.disconnect()); observers = []; watching.clear();
     state = null;
   }
-  async function refresh() {
-    if (!state) return;
+  // Checks and live re-checks share one state and run one at a time: each waits for the one before, so none writes into another's results.
+  function queued(job) {
+    const run = chain.then(job);
+    chain = run.catch(() => {});
+    return run;
+  }
+  const replaced = { error: 'A newer check replaced this one.' };
+  const scan = (params) => { const my = ++seq; return queued(() => (my === seq ? runScan(params, my) : replaced)); };
+  const refresh = () => queued(runRefresh);
+  async function runRefresh() {
+    if (!state || (!dirty.size && !langDirty)) return;
     if (orphaned()) return retire();
-    if (busy) { again = true; return; }
-    busy = true;
     const my = seq;
     try {
       // "Page's own language" follows the page: when the interface language was switched (text or <html lang> changed), check again in the new one
@@ -1089,7 +1159,7 @@ import { variants, calques } from './wording.js';
         if (my !== seq || !state) return;
         if (pl.lang && pl.lang !== state.p.lang) {
           dirty.clear();
-          const res = await scan(state.params);
+          const res = await runScan(state.params, ++seq); // already inside the queue
           if (!res.error) announce(true);
           return;
         }
@@ -1100,8 +1170,12 @@ import { variants, calques } from './wording.js';
       visCache = new WeakMap(); ctxCache = new WeakMap(); blockCache = new WeakMap(); attrTexts = new WeakMap();
       describedIds = new Set([...document.querySelectorAll('[aria-describedby]')].flatMap((e) => e.getAttribute('aria-describedby').split(/\s+/)).filter(Boolean));
       state.items = state.items.filter((it) => nodeOf(it).isConnected && !roots.some((r) => r.contains(nodeOf(it))));
+      prune();
+      if (vcache.size > 20000) vcache.clear(); // ticking text would otherwise grow it for as long as the tab is open
       const raw = [];
-      for (const r of roots) await collectFrom(r, state.p, raw, state.scope);
+      for (const r of roots) await collectFrom(r, state.p, raw, state.scope, 0, true);
+      if (my !== seq || !state) return; // a newer check is waiting
+      if (raw.length >= MAX_ITEMS) state.partial = true;
       const { keep } = prepare(raw, state.p, state.termRe);
       state.items.push(...keep);
       await judge(keep);
@@ -1109,10 +1183,7 @@ import { variants, calques } from './wording.js';
       finalize(); render();
       for (const r of state.scope.roots) observe(r);
       announce(true);
-    } catch (e) { /* keep the previous result */ } finally {
-      busy = false;
-      if (again) { again = false; schedule(); }
-    }
+    } catch (e) { /* keep the previous result */ }
   }
 
   // Terms and rules for a check in p.lang. Rules learned from Ignore clicks are tied to the language they were learned for. A learned term
@@ -1147,13 +1218,12 @@ import { variants, calques } from './wording.js';
   }
 
   // ---------- Scan ----------
-  async function scan(params) {
+  async function runScan(params, my) {
     if (!(window.CSS && CSS.highlights && window.Highlight)) return { error: 'This browser is too old for the highlight API (needs Chrome 105+).' };
     if (!document.body) return { error: 'This page has no body to scan.' };
     let lang = params.lang;
     const declared = (() => { const raw = (document.documentElement.lang || '').toLowerCase().split(/[-_]/)[0]; return { iw: 'he', in: 'id', nb: 'no', nn: 'no' }[raw] || raw; })();
     if (lang === 'auto') lang = declared; // refined below from the page's own text (the declared language can be stale)
-    const my = ++seq;
     clearAll();
     visCache = new WeakMap(); blockCache = new WeakMap(); attrTexts = new WeakMap();
     describedIds = new Set([...document.querySelectorAll('[aria-describedby]')].flatMap((e) => e.getAttribute('aria-describedby').split(/\s+/)).filter(Boolean));
@@ -1161,20 +1231,25 @@ import { variants, calques } from './wording.js';
       lang, requested: params.lang, mode: params.mode || 'balanced', attrs: !!params.attrs, unsure: !!params.unsure,
       related: params.related !== false, ignore: params.ignore || [], hints: !!params.hints,
       bugs: params.bugs !== false, source: params.source !== false, live: params.live !== false,
-      verify: params.verify !== false, confirmedOnly: !!params.confirmedOnly,
+      verify: params.verify !== false, confirmedOnly: !!params.confirmedOnly, interfaceOnly: !!params.interfaceOnly,
       learned: Array.isArray(params.learned) ? params.learned : [],
       marked: Array.isArray(params.marked) ? params.marked.filter((x) => typeof x === 'string') : [],
       hoverCard: params.hoverCard !== false, // the card on underlined text (Settings › On the page)
     };
-    state = { p, params, items: [], scope: { roots: new Set() }, ctx: null, ignoredN: 0, assumedN: 0, learnedN: 0, allIssues: [], source: null, sourceInfo: { status: p.source ? 'none' : 'off' },
+    state = { p, params, tips: new WeakMap(), items: [], scope: { roots: new Set() }, ctx: null, ignoredN: 0, assumedN: 0, learnedN: 0, allIssues: [], source: null, sourceInfo: { status: p.source ? 'none' : 'off' },
       auto: null, okSet: new Set(p.ignore.map(nk)), ...termState(p) };
     try {
       await settlePage(params.settle);
-      if (my !== seq || !state) return { error: 'A newer check replaced this one.' };
+      if (my !== seq || !state) return replaced;
       const raw = [];
       await collectFrom(document.body, p, raw, state.scope);
+      if (my !== seq || !state) return replaced;
+      state.partial = raw.length >= MAX_ITEMS;
+      state.appLang = appLanguage(document);
       if (params.lang === 'auto') {
-        state.auto = await pageLanguage(raw.map((it) => it.text), declared);
+        const auto = await pageLanguage(raw.map((it) => it.text), declared, state.appLang);
+        if (my !== seq || !state) return replaced;
+        state.auto = auto;
         p.lang = state.auto.lang;
         if (!p.lang) return { error: 'This page doesn’t declare its language (no lang attribute) and its text is too short to tell. Pick a language instead of “Page’s own language”.' };
         Object.assign(state, termState(p)); // learned rules belong to a language: only now is it known
@@ -1183,26 +1258,29 @@ import { variants, calques } from './wording.js';
       const { keep, ign } = prepare(raw, p, state.termRe);
       state.items = keep; state.ignoredN = ign;
       await ensureCtx(keep);
+      if (my !== seq || !state) return replaced;
       if (srcP) {
         const si = await usableSource(await srcP);
         const res = await srcP;
         state.sourceInfo = res.info;
         if (si) state.source = si.set;
       }
+      if (my !== seq || !state) return replaced;
       await judge(keep);
-      if (my !== seq || !state) return { error: 'A newer check replaced this one.' };
+      if (my !== seq || !state) return replaced;
       finalize(); render();
       if (p.live) { for (const r of state.scope.roots) observe(r); if (params.lang === 'auto') watchLang(); }
       else {
         // Live updates off: text that arrives just after the check (table rows and status badges loaded from the server) is still picked up
         // for a few seconds, then the page is left alone.
         for (const r of state.scope.roots) observe(r);
-        lateTimer = setTimeout(() => { if (state && !state.p.live) { observers.forEach((o) => o.disconnect()); observers = []; observed = new WeakSet(); } }, LATE_MS);
+        lateTimer = setTimeout(() => { if (state && !state.p.live) { observers.forEach((o) => o.disconnect()); observers = []; watching.clear(); } }, LATE_MS);
       }
       last.live = p.live && !!observers.length;
       announce(false);
       return last;
     } catch (e) {
+      if (my !== seq || !state) return replaced;
       return { error: e && e.message ? e.message : String(e) };
     }
   }
@@ -1234,6 +1312,7 @@ import { variants, calques } from './wording.js';
       const d = await api.storage.local.get(['opts', 'autoSites', 'ignore', 'learn', 'marked']);
       if (!d || !d.opts || !(d.autoSites || []).includes(location.hostname)) return;
       await new Promise((r) => setTimeout(r, 1200));
+      if (seq) return; // already checked by hand
       const ig = d.ignore || {};
       const learned = d.learn && d.learn.on !== false && Array.isArray(d.learn.rules) ? d.learn.rules.filter((r) => r && (r.scope === '*' || r.scope === location.hostname)) : [];
       const mk = d.marked || {};

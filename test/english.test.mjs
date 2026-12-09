@@ -1,3 +1,4 @@
+import fs from 'fs';
 // English leftovers that statistical models can't place (cognate-heavy short strings), and dates with month names.
 import { loadBg } from './harness.mjs';
 import { mask } from '../src/mask.js';
@@ -53,4 +54,17 @@ check('English month on a German page is a format hint', formatHints('Fällig am
 check('shared month abbreviation is not a hint', !formatHints('10. Nov. 2026', 'de').length);
 
 console.log(`\nenglish+dates: ${pass} passed, ${fail} failed`);
-if (fail) process.exit(1);
+if (fail) process.exit(1);// Page text has no length limit, so a long string without spaces (base64, an ID dump) must not freeze the tab
+mask('warm up', 'de');
+const URLISH = eval(fs.readFileSync('src/content.src.js', 'utf8').match(/const URLISH = (.*);/)[1]);
+for (const [name, unit] of [['letters', 'a'], ['dotted', 'ab.'], ['digits', '1'], ['digit groups', '1,'], ['at signs', 'a@'], ['punctuation', '-'], ['non-Latin', '漢']]) {
+  const s = 'a' + unit.repeat(20000 / unit.length) + ' a';
+  const t0 = performance.now(); mask(s, 'de'); URLISH.test(s);
+  const ms = Math.round(performance.now() - t0);
+  check(`long unbroken text is quick: ${name}`, ms < 300, ms + ' ms');
+}
+for (const [t, rest] of [['Mail an hallo@x.ai bitte', 'Mail an bitte'], ['@@x.ai', ''], ['siehe (https://x.ai/a.b) jetzt', 'siehe jetzt'], ['nur 12.500,50 € heute', 'nur heute'], ['Wort…-- ok', 'Wort ok']]) {
+  check(`still masked: "${t}"`, mask(t, 'de').text === rest, JSON.stringify(mask(t, 'de').text));
+}
+
+

@@ -1,12 +1,12 @@
 {
   "name": "translation-check",
-  "version": "2.0.8",
+  "version": "2.0.9",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "pretest": "npm run build",
-    "test": "node test/engine.test.mjs && node test/mask.test.mjs && node test/rules.test.mjs && node test/german.test.mjs && node test/falsepos.test.mjs && node test/hardneg.test.mjs && node test/verify.test.mjs && node test/vote.test.mjs && node test/v206.test.mjs && node test/english.test.mjs && node test/section.test.mjs && node test/names.test.mjs && node test/pdf.test.mjs && node test/features.mjs && node test/auto.test.mjs && node test/connectors.test.mjs && node test/projects.test.mjs && node test/v207.test.mjs && node test/v208.test.mjs && node test/popup.test.mjs",
+    "test": "node test/engine.test.mjs && node test/mask.test.mjs && node test/rules.test.mjs && node test/german.test.mjs && node test/falsepos.test.mjs && node test/hardneg.test.mjs && node test/verify.test.mjs && node test/vote.test.mjs && node test/v206.test.mjs && node test/english.test.mjs && node test/section.test.mjs && node test/names.test.mjs && node test/pdf.test.mjs && node test/features.mjs && node test/auto.test.mjs && node test/connectors.test.mjs && node test/projects.test.mjs && node test/v207.test.mjs && node test/v208.test.mjs && node test/v209.test.mjs && node test/popup.test.mjs && node test/report.test.mjs",
     "wordlists": "node scripts/wordlists.mjs",
     "build:firefox": "node scripts/firefox.mjs"
   },
@@ -26,6 +26,7 @@
     "an-array-of-italian-words": "^1.2.0",
     "an-array-of-portuguese-words": "^1.2.0",
     "an-array-of-spanish-words": "^2.0.0",
+    "an-array-of-turkish-words": "^1.2.0",
     "esbuild": "^0.25.0",
     "jsdom": "^26.0.0",
     "wordlist-english": "^1.2.1"

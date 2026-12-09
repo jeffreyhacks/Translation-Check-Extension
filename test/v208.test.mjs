@@ -44,7 +44,7 @@ const has = (list, re) => list.some((i) => re.test(i.text));
   // tinyld weighs a two-word label only against French and English; CLD3 and franc don't read it as French, so it is listed for review
   const gz = r.issues.find((i) => /^Gezielte/.test(i.text));
   t('language first: the German label is listed (needs review), never hidden', gz && (gz.verdict === 'bad' || (gz.verdict === 'unsure' && /^Needs review/.test(gz.reason))), JSON.stringify(gz));
-  t('language first: French text is translated, not listed anywhere', !has([...r.issues.filter((i) => i.verdict !== 'fmt'), ...r.ignored], /Découverte des besoins|Afficher la grille/), JSON.stringify(texts(r.ignored)));
+  t('language first: French text is translated, not listed anywhere', !has([...r.issues.filter((i) => i.verdict !== 'fmt' && i.verdict !== 'word'), ...r.ignored], /Découverte des besoins|Afficher la grille/), JSON.stringify(texts(r.ignored)));
   t('language first: layout-class slots are not applied at all', r.stats.learnedN === 0 && !r.ignored.some((i) => /learned/.test(i.reason)), JSON.stringify(r.ignored.map((i) => [i.text, i.reason])));
   t('language first: French text counts in the score as translated (it used to be left out)', r.stats.okN >= 4 && r.score >= 50, JSON.stringify(r.stats));
 }
@@ -83,7 +83,9 @@ const has = (list, re) => list.some((i) => re.test(i.text));
 // ---------- 4. wording hints ----------
 {
   const r = await scan(loadNew(RUBRICS()));
-  const fmt = r.issues.filter((i) => i.verdict === 'fmt');
+  const fmt = r.issues.filter((i) => i.verdict === 'word');
+  t('wording: word-for-word translations are wording hints, never format hints', !r.issues.some((i) => i.verdict === 'fmt' && /^Wording/.test(i.reason)) && fmt.length > 0, JSON.stringify(r.issues.filter((i) => i.verdict === 'fmt').map((i) => [i.text, i.reason])));
+  t('wording: counted apart from format', r.stats.wordN >= fmt.length && r.stats.fmtN === r.issues.filter((i) => i.verdict === 'fmt').reduce((n, i) => n + i.count, 0), JSON.stringify(r.stats));
   t('wording: "points de douleur" is flagged as a word-for-word "pain points"', fmt.some((i) => /points de douleur/.test(i.text) && /pain points/.test(i.reason)), JSON.stringify(fmt.map((i) => [i.text, i.reason])));
   t('wording: "Manuel de l’utilisateur" and "Manuel utilisateur" are the same thing written two ways', fmt.some((i) => /Manuel de l'utilisateur/.test(i.text) && /written two ways/.test(i.reason) && /Manuel utilisateur/.test(i.reason)));
   t('wording: hints never count against the score or the untranslated count', r.stats.badN === r.issues.filter((i) => i.verdict === 'bad').reduce((n, i) => n + i.count, 0));

@@ -1,0 +1,27 @@
+# Malay (Bahasa Melayu) and Indonesian everyday and interface vocabulary, written for Translation Check (no outside source).
+# One or more words per line, lower case; lines starting with # are comments. Used by scripts/wordlists.mjs for ms and id
+# (the two are one group in the checker). Add words here when a correct Malay or Indonesian label is reported as untranslated.
+ada adalah agar ahli akan akaun akses aktif aktiviti aktivitas akhir aku alamat aliran alat amaran ambil anak analisis analitik anda andaian angka antara anggota apa apabila arahan arkib arsip asal aset atas atau audit awal ayuh
+bab bagi bagaimana bahagian bagian bahasa baharu baik baki baru baris barisan batal bawah beberapa bebas belum benar berapa beranda berhasil berikut berikutnya berjaya berkaitan berkongsi bersama bertanya besar biasa bidang bila bilangan bina boleh buang buat bukan buka bulan butiran butir
+cabang cadangan cara carian cari catatan cetak contoh cuba cuti
+dahulu dalam dan dapat dari daripada data daftar dasar di dia dibuat digunakan dijana dikemas dikemaskini dilihat dipilih disahkan disimpan diterima ditolak dokumen draf
+edit eksport e-mel emel entiti
+fail fungsi format foto
+gagal gambar ganti gaya grafik guna
+hadir hak halaman hanya hantar hapus hari harga hasil hubungi hubungan
+ia ialah ini import imbas info inisiatif insiden integrasi itu
+jadual jalan jana jawapan jawaban jenis jika juga jumlah
+kali kalendar kalender kami kamu kanan kata kategori kawalan ke kebenaran kecil kedudukan keputusan keluar kembali kemas kemaskini kepada kerja kertas kesan ketua ketiga kini kod komen kongsi kosong kumpulan kunci kurang
+laluan lagi lain laman lampiran langkah lanjut lanjutan laporan lebih lengkap lihat lalai log lokasi luar lupa
+maaf mahu maklum maklumat maklumbalas mana masa masalah masuk masukkan mati maya memuat memuatkan mencari mendaftar menerima mengurus menunggu menu merah minggu mod mohon muat mula mulakan
+nama nanti nilai nombor nota
+oleh orang organisasi
+pada padam paparan papan paparkan pasukan pautan pegawai pekerja pelan pelanggan pemberitahuan pemilik penerangan pengesahan pengetahuan pengguna penggunaan pengurus pengurusan peniaga penilaian penuh peraturan perbualan perbincangan peribadi perkhidmatan perlu permintaan perniagaan persendirian pertanyaan pertama peta pilih pilihan portal projek proses profil pukal pulih punca pusat
+rahsia rajah rakan rangka rekod rendah ringkasan risiko
+saat sah sahkan saiz salin sama sambung sambungan sandi sangat satu sebab sebelum sebelumnya sedang sejarah sekarang selamat selepas semak semua sesi seterusnya setiap sila simpan sistem soalan status strategi sumber sunting
+tag tahap tahun tajuk tambah tamat tanpa tanya tarikh tema tempat tempoh tentang terakhir terbaru terima tersedia teruskan tetapan tiada tidak tindakan tolak topik tugas tunggu tutup
+ubah ujian umum untuk urus urusan utama
+wajib waktu warna
+ya yang
+# Indonesian forms that differ from Malay
+akun alur atur batalkan berkas bisnis dasbor diperbarui email hapus kata keluar kirim lanjutkan masuk mengunggah mengunduh pengaturan pengetahuan perbarui perusahaan proyek ringkasan sandi sesi simpan tampilkan tautan tim tindakan ubah unduh unggah

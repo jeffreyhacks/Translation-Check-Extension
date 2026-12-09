@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- KH Admin, a session's page in German (2.0.9 accuracy review): English status badges, a mixed template, a notification quoting a
+     question someone typed, timestamps from one template, raw graph relation values, correct German labels that used to be flagged,
+     chat history (app data), and the IT Portfolio form's English button and placeholder. -->
+<html lang="en"><head><meta charset="utf-8"><title>Knowledge Harvester</title></head>
+<body>
+<header class="flex items-center justify-between border-b px-6 py-3">
+  <button class="rounded-md px-2 text-sm" aria-label="Sprache">🇩🇪 de</button>
+</header>
+<main class="p-6">
+  <h1 class="text-2xl font-semibold">Sitzung: Lieferantenbewertung</h1>
+  <p class="text-sm">Manage active mitarbeiter, send new invitations, and track pending requests</p>
+  <div class="flex gap-2">
+    <span class="inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold">Submitted</span>
+    <span class="inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold">Draft</span>
+    <span class="inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold">Approved</span>
+    <span class="inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold">Summary</span>
+  </div>
+  <ul class="text-sm">
+    <li>Aktualisiert 13 Nov, 13:27</li>
+    <li>Aktualisiert 11 Nov, 9:10</li>
+  </ul>
+  <div role="alert" class="text-sm">Eingabe erforderlich: “what can you tell me about the supplier onboarding process”</div>
+  <table class="text-sm"><tbody>
+    <tr><td>Beziehung</td><td>PUSHES_UPDATES_TO</td></tr>
+    <tr><td>Beziehung</td><td>CLAIMED_BY</td></tr>
+  </tbody></table>
+  <nav class="flex gap-3 text-sm">
+    <a href="#">Projektmanagement</a><a href="#">Ontologie sperren</a><a href="#">Dokument hochladen</a><a href="#">Kategorien verwalten</a>
+  </nav>
+  <section aria-label="Verlauf">
+    <h2 class="text-lg font-semibold">Wissensbasis-Chat</h2>
+    <div data-message="1" class="chat-message">The supplier onboarding process starts with a risk questionnaire, followed by a review of the certificates and a site visit by the quality team.</div>
+    <div data-message="2" class="chat-message">Which certificates are mandatory for new suppliers in the automotive segment, and who signs off on exceptions?</div>
+  </section>
+  <form class="mt-6 space-y-3" aria-label="IT-Portfolio">
+    <label for="desc" class="text-sm">Beschreibung der Verbindung</label>
+    <textarea id="desc" placeholder="Describe how this stakeholder is connected to the project..."></textarea>
+    <input class="border" placeholder="Describe how this stakeholder is connected to the project...">
+    <button type="button" class="rounded-md bg-primary px-4 py-2 text-sm">Continue</button>
+    <button type="button" class="rounded-md border px-4 py-2 text-sm">Abbrechen</button>
+  </form>
+</main>
+</body></html>
