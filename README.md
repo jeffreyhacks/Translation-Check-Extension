@@ -26,7 +26,7 @@ The popup shows a score (the share of the page's text that is in the target lang
 | **Unclear** | Text the models can't judge with confidence (very short text, names and titles, words shared by several languages), always with a reason. An orange wavy underline on the page. Shown when something is found. |
 | **Broken** | Leaked translation keys (`checkout.button.save`), unfilled placeholders (`{{name}}`, `%s`, `{0}`), `undefined`/`NaN`, `[object Object]` and missing-translation markers. Shown only when something is found. |
 | **Ignored** | Names, codes and IDs, technical terms, dates and times, and what you ignored, each with its reason. What you ignored is listed first and has **Restore**, which takes it off the ignore list and puts it back in the tab it came from. Shown when something was ignored. |
-| **Wording** | Text in the target language that reads as a translation problem: known word-for-word translations of English terms ("points de douleur" for *pain points*) and the same label written two ways on the page. A dotted blue underline on the page. Never in the score. Shown when something is found. |
+| **Wording** | Text in the target language that reads as a translation problem: known word-for-word translations of English terms ("points de douleur" for *pain points*) and the same label written two ways on the page. A dotted blue underline on the page. Translated text with a wording hint is the blue slice of the ring and is not counted as fully translated in the score. Shown when something is found. |
 | **Format** | Date and time formats that don't fit the language (always checked) and number and price formats (with *Format hints* on). A dotted green underline on the page. Never in the score. Shown when something is found. |
 
 Click a row to scroll to it on the page; **‹ ›** step through the list. Each row shows:
@@ -34,16 +34,24 @@ Click a row to scroll to it on the page; **‹ ›** step through the list. Each
 - **how the three models voted**: three dots (red: another language, green: the target, grey: no answer) and a ✓ when at least two agree;
 - **why it was flagged**: *Looks like English text*, *Name or title? Two language models read it as English*, *Identical to the source-language page*, and so on.
 
-Chips under the score summarise the check: the language checked, how many text items were scanned, how many names and codes were skipped, and whether live updates are on.
-*N accepted untranslated* (untranslated text you accepted, which still counts against the score) and *N unconfirmed hidden* open the Ignored tab.
-The score is worked out by the amount of text, not the number of items (point at it for the formula), and the *Wrong target?* banner
-appears only when more of the checked text is in another language than in the target.
+Chips under the score summarise the check: the language checked, how many text items were scanned, the parts of the Ignored count, and whether live updates are on.
+*N untranslated ignored by you* and *N unconfirmed hidden* open the Ignored tab. The *Wrong target?* banner appears only when more of
+the checked text is in another language than in the target.
+
+### The score and the ring
+The score is the **translated share of checked text**, worked out from the counts beside it (point at it to see the sum):
+translated without a wording hint ÷ (translated + untranslated). Unclear, broken and ignored text are left out, and format hints never
+lower it. The ring is drawn from the same counts, one slice each: green translated, blue translated with a wording hint, red untranslated,
+and grey for untranslated text you ignored, which is shown so you can see what you set aside but is not in the score.
+*36 translated (1 with a wording hint), 2 untranslated, 13 ignored by you* gives 35 ÷ (35 + 1 + 2) = 92%, with a thin red slice.
 
 ### Coverage: nothing is skipped silently
 Every text item the check finds ends up in exactly one of the counts beside the score, and they add up to the *scanned* chip:
 *71 scanned* = 33 translated + 7 untranslated + 13 unclear + 18 ignored. If the numbers didn't add up, something would have been
-skipped. **Ignored** covers names, codes and IDs, technical terms, dates and times (their format is checked under Format), your ignore
-list and rules learned from it; each is exported with its reason.
+skipped. **Wording** and **Format** sit apart under *Hints in that text*: they are found in text already counted, so they don't add to the
+scanned total. **Ignored** covers names, codes and IDs, technical terms, dates and times (their format is checked under Format), your ignore
+list and rules learned from it; each is exported with its reason. Its chips don't overlap and add up to it, and the Ignored tab's tooltip
+shows the sum: *58 = 13 untranslated ignored by you + 18 more ignored by you + 7 skipped + 20 dates and times*.
 
 ### On the page
 Untranslated text keeps its yellow highlight and red wavy underline; unclear text gets an orange wavy underline (with *Mark unclear text*,
@@ -56,8 +64,8 @@ and how many models read another language, and you can act there:
 - **Unmark** (text you marked as untranslated): undoes your mark, back to **Unclear** (or to what the models said).
 - **Ignore**: the text is put on this site's ignore list and moves to the **Ignored** tab (*Ignored by you*, with what the models read).
 
-Ignoring never makes text *translated*. The Translated count only counts text in the page's language, and text the models read as
-untranslated still counts against the percentage after you ignore it: it is still English on the page, it just isn't listed as a problem.
+Ignoring never makes text *translated*: the Translated count only counts text in the page's language. Untranslated text you ignore
+leaves the score (it goes up) and is shown as the grey slice of the ring, so what you set aside stays visible. OK changes nothing.
 The decision goes into the same lists as the popup's buttons, the page is checked again, and an open popup or side panel follows.
 With the card switched off, decide with the buttons on each row in the popup; switching it on or off applies to the checked page at once.
 

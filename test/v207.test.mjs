@@ -1,5 +1,5 @@
-// 2.0.7: OK never makes text "translated" (the score stays honest), OK on text you marked goes back to Unclear, and the card on underlined
-// text is a setting.
+// 2.0.7: OK never makes text "translated", OK on text you marked goes back to Unclear, and the card on underlined text is a setting.
+// 2.0.9 changed one rule here, as asked: untranslated text you Ignore leaves the score (shown as the grey slice of the ring); OK still changes nothing.
 import { loadNew, sleep, userClick } from './harness.mjs';
 import fs from 'fs';
 
@@ -15,7 +15,7 @@ const base = await scanWith();
   const r = await scanWith({ ignore: ['Customer Support Hub', 'Inventory Management'] });
   t('OK on untranslated text: it leaves the Untranslated list', r.stats.badN === base.stats.badN - 2 && !r.issues.some((i) => i.text === 'Customer Support Hub'), JSON.stringify(r.stats));
   t('OK on untranslated text: the Translated count does not go up', r.stats.okN === base.stats.okN, `${base.stats.okN} -> ${r.stats.okN}`);
-  t('OK on untranslated text: the percentage stays the same (it is still English)', r.score === base.score, `${base.score} -> ${r.score}`);
+  t('Ignore on untranslated text (2.0.9): it leaves the score, so the percentage goes up', r.score > base.score && r.stats.acceptedN === 2, `${base.score} -> ${r.score}`);
   t('OK on untranslated text: it is counted as ignored instead', r.stats.skipN === base.stats.skipN + 2 && r.stats.scannedN === base.stats.scannedN);
 }
 {
@@ -90,7 +90,7 @@ const point = async (h, text) => {
   const r1 = (await h.call({ type: 'status' })).result;
   const ig = (r1.ignored || []).find((i) => i.text === 'Customer Support Hub');
   t('Ignore: the text moves to the Ignored tab, first, marked as yours, with the tab it came from', ig && ig.byUser && ig.was === 'bad' && r1.ignored[0].byUser && !r1.issues.some((i) => i.text === 'Customer Support Hub'), JSON.stringify(ig));
-  t('Ignore: the percentage stays the same', r1.score === r0.score, `${r0.score} -> ${r1.score}`);
+  t('Ignore (2.0.9): the text leaves the score, so the percentage goes up, and it is counted for the grey slice', r1.score > r0.score && r1.stats.acceptedN === (r0.stats.acceptedN || 0) + 1, `${r0.score} -> ${r1.score}`);
   const r2 = await h.call({ ...opts, ignore: [] }); // what Restore does: the text is off the ignore list, then the page is checked again
   t('Restore: back in Untranslated, with the same counts as before', r2.issues.find((i) => i.text === 'Customer Support Hub')?.verdict === 'bad' && JSON.stringify(r2.stats) === JSON.stringify(r0.stats));
 }
@@ -104,13 +104,13 @@ const point = async (h, text) => {
   t('setting switched off again: the open card closes and no new one appears', !card(h.w.document) && !(await point(h, 'Hire Flow')));
 }
 
-// Bug: 99% with 0 untranslated. OK'd English still counts (above); the result now says how much, so the panel can show why.
+// Untranslated text you ignored is counted in stats.acceptedN, so the panel can show it (the grey slice of the ring) although it is out of the score.
 {
   const r = await scanWith({ ignore: ['Customer Support Hub', 'Inventory Management'] });
   t('accepted untranslated: counted in stats.acceptedN', r.stats.acceptedN === 2 && !base.stats.acceptedN, JSON.stringify({ base: base.stats.acceptedN, r: r.stats.acceptedN }));
   const all = r.issues.filter((i) => i.verdict === 'bad').map((i) => i.text);
   const z = await scanWith({ ignore: ['Customer Support Hub', 'Inventory Management', ...all] });
-  t('accepted untranslated: 0 untranslated left, yet the score is below 100% and the panel can say why', z.stats.badN === 0 && z.score < 100 && z.stats.acceptedN > 0, JSON.stringify({ score: z.score, badN: z.stats.badN, acceptedN: z.stats.acceptedN }));
+  t('ignored untranslated (2.0.9): with all of it ignored, nothing untranslated is left in the score, and the panel still knows how much was ignored', z.stats.badN === 0 && z.score > base.score && z.score >= 99 && z.stats.acceptedN > 0, JSON.stringify({ score: z.score, badN: z.stats.badN, acceptedN: z.stats.acceptedN }));
 }
 {
   // a tiny bit of English on a long German page rounds to 100%: it must show 99%, since something is still not translated

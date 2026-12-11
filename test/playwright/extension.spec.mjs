@@ -151,6 +151,67 @@ test.describe('PDF', () => {
   });
 });
 
+// 2.0.9 bug: the score (54%) didn't match the counts beside it, the red part of the ring was far too big, and the ignored parts overlapped.
+test.describe('score and ring', () => {
+  const PROJECTS = ['Coating Line 2', 'Payment Platform Migration Planning', 'Riverside Cold-Chain Warehouse Rollout', 'Quarterly Inventory Forecasting Review'];
+  const slice = (pop, sel) => pop.locator(sel).getAttribute('stroke-dasharray').then((d) => Number(d.split(' ')[0]));
+  // "Translated share of checked text, in German: 23 ÷ (23 + 1 + 5) = 79%, …" -> the numbers, checked against the counts and the ring
+  async function readScore(pop) {
+    const title = await pop.locator('#score').getAttribute('title');
+    const m = title.match(/: (\d+) ÷ \((\d+)(?: \+ (\d+))? \+ (\d+)\) = (\d+)%/);
+    expect(m, `score tooltip says how it is worked out: ${title}`).not.toBeNull();
+    const [good, , word = 0, bad, score] = [m[1], m[2], m[3], m[4], m[5]].map((x) => Number(x || 0));
+    return { good, word, bad, score, title };
+  }
+
+  test('German page with ignored English project names: the score and every slice of the ring come from the counts', async ({ openSite, openPopup }) => {
+    await openSite('de-score.html');
+    const pop = await openPopup('de-score.html'); // "Page should be in" left on the page's own language, as in the report
+    await runCheck(pop);
+    await expect(pop.locator('#result')).toBeVisible();
+
+    const before = await readScore(pop);
+    expect(before.good + before.word, 'translated in the score = the Translated count').toBe(Number(await pop.innerText('#nOk')));
+    expect(before.bad, 'untranslated in the score = the Untranslated count').toBe(Number(await pop.innerText('#nBad')));
+    expect(before.score).toBe(Math.round((before.good / (before.good + before.word + before.bad)) * 100));
+    expect(await pop.innerText('#score')).toBe(`${before.score}%`);
+    expect(before.word, 'the German calque is a wording hint on translated text').toBe(1);
+
+    // Ignore the English project names, as in the report
+    for (const name of PROJECTS) {
+      const row = pop.locator('#list li').filter({ hasText: name }).filter({ has: pop.locator('.ignore-btn') }).first();
+      await row.locator('.ignore-btn').click();
+      await expect.poll(async () => (await rows(pop)).some((x) => x.includes(name)), { message: `"${name}" leaves Untranslated` }).toBe(false);
+    }
+    await expect(pop.locator('#chips')).toContainText('4 untranslated ignored by you');
+    const after = await readScore(pop);
+    expect(after.bad, 'the ignored names are out of the score').toBe(before.bad - 4);
+    expect(after.score, 'so the score goes up').toBeGreaterThan(before.score);
+    expect(after.title).toContain('Grey: 4 untranslated items you ignored, shown in the ring but not in the score');
+
+    // each slice is its own share of the ring: translated, wording, untranslated, ignored by you
+    const total = after.good + after.word + after.bad + 4;
+    const pct = (k) => Math.max(1, Math.round((k / total) * 1000) / 10);
+    expect(await slice(pop, '#arc')).toBeCloseTo(pct(after.good), 1);
+    expect(await slice(pop, '#arcWord')).toBeCloseTo(pct(after.word), 1);
+    expect(await slice(pop, '#arcBad')).toBeCloseTo(pct(after.bad), 1);
+    expect(await slice(pop, '#arcIgn')).toBeCloseTo(pct(4), 1);
+
+    // the main categories add up to the scanned total; the ignored chips add up to the Ignored count; hints sit apart
+    const c = (await chips(pop)).join(' | ');
+    const num = (re) => Number((c.match(re) || [])[1] || 0);
+    const ignored = Number(await pop.innerText('#tabSkip .n'));
+    const unsure = (await pop.locator('#tabUnsure').isVisible()) ? Number(await pop.innerText('#tabUnsure .n')) : 0;
+    expect(Number(await pop.innerText('#nOk')) + after.bad + unsure + ignored, `counts add up to the scanned chip: ${c}`).toBe(num(/(\d+) scanned/));
+    expect(num(/(\d+) untranslated ignored by you/) + num(/(\d+) (?:more )?items? ignored by you/) + num(/(\d+) skipped/) + num(/(\d+) dates? (?:and|or) times?/) + num(/(\d+) names?\b/),
+      `ignored chips add up to ${ignored}: ${c}`).toBe(ignored);
+    expect(await pop.locator('#tabSkip').getAttribute('title')).toMatch(new RegExp(`${ignored} places on the page = 4 untranslated ignored by you \\+ `));
+    await expect(pop.locator('#hintsSep')).toBeVisible();
+    await expect(pop.locator('#tabFmt')).toBeVisible();
+    await test.info().attach('popup', { body: await pop.screenshot(), contentType: 'image/png' });
+  });
+});
+
 test('side panel page checks a page too', async ({ openSite, openPopup }) => {
   await openSite('de.html');
   const pan = await openPopup('de.html', 'panel.html');

@@ -9,6 +9,7 @@ import { matcher, forLang } from './learn.js';
 import { nonLatinTarget, latinOnly } from './scripts.js';
 import { variants, calques } from './wording.js';
 import { isAppData, appLanguage, QUOTED } from './appdata.js';
+import { scoreOf } from './score.js';
 
 (() => {
   if (window.__tcLoaded) return;
@@ -217,7 +218,7 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
       { const f = formatHints(it.text, p.lang, { numbers: p.hints, dates: true }); if (f.length) it.fmt = f; }
       { const w = calques(it.text, p.lang); if (w.length) it.wording = w; } // word-for-word translations of English terms (see wording.js)
       // Text you OK'd (Ignore in the popup, OK on the page) as a whole is still judged, so it can be listed as "OK'd by you" with what the models
-      // read, and so English you accepted still counts against the score: OK never turns untranslated text into translated text.
+      // read. Untranslated text you ignored leaves the score (2.0.9) but never becomes translated: it has its own slice of the ring.
       // (Ignored terms inside longer text are still masked there, as before.)
       if (state.okSet.has(nk(it.text))) it.accepted = true;
       // quoted text inside an interface string is data (a question a person typed, a title): the template around it is what is judged
@@ -616,7 +617,7 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
         it.v = { ...it.v, v: 'bad', assumed: false, marked: true, reason: 'Marked untranslated by you', modelReason, modelVerdict: it.v.assumed ? 'unsure' : it.v.v };
       }
     }
-    // Text you OK'd: Ignored, with the models' reading kept. Untranslated text you accepted still counts against the score (see render).
+    // Text you ignored: listed under Ignored, with the models' reading kept. Untranslated text you ignored leaves the score (see render).
     for (const it of state.items) {
       if (!it.accepted || it.v.v === 'bug' || it.v.v === 'ok') continue; // (text in the page's language stays translated)
       if (it.v.assumed) state.assumedN--;
@@ -753,6 +754,7 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
       const word = [...(inLang && it.wording ? it.wording : []),
         ...(inLang && twoWays.has(it.text) ? [`Wording: written two ways on this page, “${it.text}” and “${twoWays.get(it.text)}”`] : [])];
       for (const f of word) { stats.wordN++; add(it, 'word', f); }
+      if (word.length && v.v === 'ok') stats.wordOkN = (stats.wordOkN || 0) + 1; // translated places with a wording hint: the blue slice of the ring
     }
     for (const win of marks.keys()) {
       const m = marks.get(win), reg = win.CSS.highlights;
@@ -763,30 +765,33 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
     groups.sort((a, b) => order[a.verdict] - order[b.verdict] || b.len - a.len);
     state.allIssues = groups.slice(0, 5000);
     state.allIgnored = group(ignored).slice(0, 5000);
-    stats.userIgnoredN = state.allIgnored.filter((g) => g.byUser).length; // "3 on your ignore list" beside the score
+    // 2.0.9: the Ignored count, split into parts that add up to it (each ignored place is in exactly one part), counted in places like the rest
+    const parts = { user: 0, name: 0, unconfirmed: 0, learned: 0, data: 0, date: 0, other: 0 };
+    for (const it of state.items) {
+      if ((it.v.v !== 'skip' && it.v.v !== 'name') || !nodeOf(it).isConnected) continue;
+      const byUser = !!it.v.accepted || /^On your ignore list/.test(it.v.reason || '');
+      parts[byUser ? 'user' : it.v.v === 'name' ? 'name' : it.v.unconfirmed ? 'unconfirmed' : /learned/.test(it.v.reason || '') ? 'learned' : it.v.data ? 'data' : it.dateOnly ? 'date' : 'other']++;
+    }
+    stats.ignoredParts = parts;
+    stats.userIgnoredN = parts.user; // "3 items ignored by you" beside the score (places, like every other count there)
     issueById = new Map(issues.map((i) => [i.id, i]));
     // "skipped" chip: codes, technical terms and ignored terms actually set aside in the end (not dates, not rules learned from Ignore)
-    stats.ignoredN = state.items.filter((it) => it.v.v === 'skip' && !it.dateOnly && !it.v.unconfirmed && !/learned/.test(it.v.reason || '') && nodeOf(it).isConnected).length;
+    stats.ignoredN = parts.other; // (codes, IDs, technical terms; what you ignored, dates, names, rules and app data have their own parts)
     // warnings hidden by "Confirmed warnings only": their own chip, so the hidden count is visible
     stats.unconfirmedN = state.items.filter((it) => it.v.v === 'skip' && it.v.unconfirmed && nodeOf(it).isConnected).length;
     // app data: set aside with Interface only, otherwise counted as usual but told apart (the "Wrong target?" banner looks at interface text only)
     stats.dataN = state.items.filter((it) => it.data && nodeOf(it).isConnected).length;
-    stats.dataSkippedN = state.items.filter((it) => it.v.data && nodeOf(it).isConnected).length;
-    stats.ignoredN -= stats.dataSkippedN; // (they have a chip of their own)
+    stats.dataSkippedN = parts.data;
     stats.scannedN = stats.okN + stats.badN + stats.unsureN + stats.bugN + stats.nameN + stats.skipN; // every text item, in exactly one category
     for (const g of groups.slice(0, 300)) withContext(g, 12);
-    // English you OK'd is still English on the page: it stays in the score (as not translated), it just isn't listed as a problem any more
-    const acceptedItems = state.items.filter((it) => it.v.accepted && it.v.was === 'bad' && nodeOf(it).isConnected);
-    const acceptedBad = acceptedItems.reduce((n, it) => n + it.len, 0);
-    // shown next to the score, so a score below 100% with 0 untranslated says why (it is listed in the Ignored tab)
-    stats.acceptedN = acceptedItems.length;
-    const judged = stats.ok + stats.bad + acceptedBad;
-    // 100% only when nothing counts as not translated: a little leftover English must not round up to 100%
-    const pct = judged ? Math.round((stats.ok / judged) * 100) : null;
+    // Untranslated text you ignored (2.0.9): out of the score, like everything else you ignore, and shown as its own slice of the ring.
+    // (OK on the page card changes nothing, so it never moves text out of the score.)
+    stats.acceptedN = state.items.filter((it) => it.v.accepted && it.v.was === 'bad' && nodeOf(it).isConnected).length;
+    stats.wordOkN = stats.wordOkN || 0;
     last = {
       checkedAt: Date.now(), lang: p.lang, requested: p.requested, mode: p.mode, host: location.hostname, pageLang: document.documentElement.lang || '', stats, auto: state.auto,
       appLang: state.appLang?.lang || '', appLangFrom: state.appLang?.from || '', interfaceOnly: !!p.interfaceOnly,
-      score: pct === 100 && stats.bad + acceptedBad > 0 ? 99 : pct,
+      score: scoreOf(stats),
       issues: groups.slice(0, 300).map((i) => ({ ...i, text: i.text.slice(0, 160) })), truncated: Math.max(0, groups.length - 300),
       // the Ignored tab: what you ignored first (it can be restored), then names, codes, technical terms and dates, each with its reason
       ignored: [...state.allIgnored].sort((a, b) => (b.byUser ? 1 : 0) - (a.byUser ? 1 : 0)).slice(0, 300).map((g) => ({ ...withContext(g, 12), text: g.text.slice(0, 160) })),
@@ -1056,7 +1061,7 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
     // OK only closes the card: the text keeps its underline, its tab and its counts. Changing its status takes a button that says so.
     if (i.marked) btn('Unmark', '', 'Undo your mark: back to what the language models said (Unclear)', () => decide('unmark', text));
     else if (i.verdict === 'unsure') btn('Not translated', 'p', 'List it as untranslated on every check of this site', () => decide('mark', text));
-    btn('Ignore', '', 'Stop flagging it on this site: it moves to the Ignored tab (restore it there). Untranslated text still counts against the score', () => decide('ignore', text));
+    btn('Ignore', '', 'Stop flagging it on this site: it moves to the Ignored tab (restore it there) and out of the score', () => decide('ignore', text));
     btn('OK', 'ok', 'Close this card. Nothing changes', () => {});
     host.addEventListener('mouseleave', () => hideCard(false));
     document.documentElement.appendChild(host);

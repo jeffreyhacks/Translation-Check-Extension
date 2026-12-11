@@ -123,7 +123,7 @@ function renderChips() {
   }
   // every text item found is in exactly one of the counts beside the score, so nothing can be skipped unnoticed
   const scanned = stats.scannedN ?? ['okN', 'badN', 'unsureN', 'bugN', 'nameN', 'skipN'].reduce((n, k) => n + (stats[k] || 0), 0);
-  if (scanned && result.kind !== 'pdf') box.append(chip('', `${scanned} scanned`, 'Every text item on the page is in exactly one of the counts beside the score. Ignored: names, codes, technical terms, dates and your ignore list (listed with their reason in the CSV).'));
+  if (scanned && result.kind !== 'pdf') box.append(chip('', `${scanned} scanned`, `Every text item on the page is in exactly one of these: translated + untranslated${stats.unsureN ? ' + unclear' : ''}${stats.bugN ? ' + broken' : ''} + ignored = ${scanned}. Wording and format hints are found in that same text, so they don’t add to it. Ignored: names, codes, technical terms, dates and your ignore list (listed with their reason in the CSV).`));
   if (result.kind === 'pdf') box.append(chip(ICON.doc, `PDF · ${src.pages} p.`, 'PDF document'));
   const m = result.models;
   if (m && $('#verify').checked) {
@@ -132,9 +132,10 @@ function renderChips() {
   }
   if (result.live) box.append(chip('', 'Live', 'Updating as the page changes', 'live'));
   if (src.status === 'used') box.append(chip(ICON.link, `Source: ${src.lang && src.lang !== 'x-default' ? nameOf(src.lang.split('-')[0]) : 'default'}`, 'Compared with the source-language version of this page'));
-  if (stats.acceptedN) { // untranslated text you OK'd: listed under Ignored, but still not translated, so it keeps the score below 100%
+  if (stats.acceptedN) { // untranslated text you ignored (2.0.9): out of the score, the grey slice of the ring
     const one = stats.acceptedN === 1;
-    const c = chip('', `${stats.acceptedN} accepted untranslated`, `${one ? 'This untranslated text was' : `These ${stats.acceptedN} untranslated texts were`} accepted with OK or Ignore. ${one ? 'It is' : 'They are'} listed in the Ignored tab (part of the skipped count) and still count as untranslated in the score. Click to see ${one ? 'it' : 'them'}.`, 'accepted');
+    const c = chip('', `${stats.acceptedN} untranslated ignored by you`, `${one ? 'This untranslated text was' : `These ${stats.acceptedN} untranslated texts were`} ignored by you. ${one ? 'It is' : 'They are'} the grey slice of the ring, not in the score, and part of the ${ignoredCount(stats)} ignored. Click to see ${one ? 'it' : 'them'} in the Ignored tab, where you can restore ${one ? 'it' : 'them'}.`, 'accepted');
+    c.insertAdjacentHTML('afterbegin', '<i class="dot" aria-hidden="true"></i>');
     c.setAttribute('role', 'button'); c.tabIndex = 0;
     const open = () => { view = 'skip'; cursor = -1; occAt.clear(); render(); };
     c.addEventListener('click', open);
@@ -149,18 +150,20 @@ function renderChips() {
     c.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
     box.append(c);
   }
-  // The chips below the score are parts of its counts, not more text: skipped and names are parts of Ignored, assumed is part of translated.
-  if (stats.ignoredN) {
-    const acc = stats.acceptedN ? `, including the ${stats.acceptedN} accepted untranslated` : '';
-    box.append(chip(ICON.skip, `${stats.ignoredN} skipped`, `Part of the ${ignoredCount(stats)} ignored: codes, IDs, numbers with units, technical terms, language names and text on your ignore list or accepted by you${acc}. Names have their own chip.`));
+  // The chips below the score are parts of its counts, not more text. The ignored parts don't overlap: each ignored place is in exactly one
+  // (what you ignored, skipped, names, auto-ignored, unconfirmed, app data, dates), and together they make the Ignored count.
+  const tot = ignoredCount(stats);
+  const userOther = Math.max(0, (stats.userIgnoredN || 0) - (stats.acceptedN || 0));
+  if (userOther) { // 2.0.9: what your ignore list hides on this check, so a missing item is explained
+    const more = stats.acceptedN ? ' more' : '';
+    box.append(chip(ICON.skip, `${userOther}${more} ${userOther === 1 ? 'item' : 'items'} ignored by you`, `Part of the ${tot} ignored: hidden from this ${nameOf(result.lang)} check by your ignore list (Ignore clicks for ${nameOf(result.lang)}, and terms ignored in all languages)${stats.acceptedN ? `, on top of the ${stats.acceptedN} untranslated ignored by you` : ''}. They are listed in the Ignored tab with Restore.`));
   }
-  if (stats.userIgnoredN) { // 2.0.9: what your ignore list hides on this check, so a missing item is explained
-    const n = stats.userIgnoredN;
-    box.append(chip(ICON.skip, `${n} ${n === 1 ? 'item' : 'items'} ignored by you`, `Hidden from this ${nameOf(result.lang)} check by your ignore list (Ignore clicks for ${nameOf(result.lang)}, and terms ignored in all languages). They are listed in the Ignored tab with Restore.`));
-  }
-  if (stats.nameN) box.append(chip(ICON.user, `${stats.nameN} ${stats.nameN === 1 ? 'name' : 'names'}`, `Part of the ${ignoredCount(stats)} ignored: people, places and brands read the same in every language, so they were left alone`));
+  if (stats.ignoredN) box.append(chip(ICON.skip, `${stats.ignoredN} skipped`, `Part of the ${tot} ignored: codes, IDs, numbers with units, technical terms and language names. What you ignored, names and dates have their own chips.`));
+  if (stats.nameN) box.append(chip(ICON.user, `${stats.nameN} ${stats.nameN === 1 ? 'name' : 'names'}`, `Part of the ${tot} ignored: people, places and brands read the same in every language, so they were left alone`));
+  const dates = stats.ignoredParts ? stats.ignoredParts.date : 0;
+  if (dates) box.append(chip(ICON.skip, `${dates} ${dates === 1 ? 'date or time' : 'dates and times'}`, `Part of the ${tot} ignored: dates and times read the same once translated, so they are not judged for language. Their format is checked under Format.`));
   if (stats.assumedN) box.append(chip('', `${stats.assumedN} assumed`, `Part of the ${stats.okN} translated: unclear short strings counted as translated because the rest of the page is. They are listed in the Ignored tab as “Assumed translated”.`));
-  if (stats.learnedN) box.append(chip(ICON.skip, `${stats.learnedN} auto-ignored`, 'Skipped by rules learned from your Ignore clicks (Settings › Ignore list)'));
+  if (stats.learnedN) box.append(chip(ICON.skip, `${stats.learnedN} auto-ignored`, `${stats.ignoredParts ? `Part of the ${tot} ignored: s` : 'S'}kipped by rules learned from your Ignore clicks (Settings › Ignore list)`));
   if (stats.dataSkippedN) box.append(chip(ICON.skip, `${stats.dataSkippedN} app data`, 'Interface only is on: chat messages, AI answers and long text in table cells and cards are set aside, out of the score. They are listed in the Ignored tab.'));
   else if (stats.dataN) box.append(chip('', `${stats.dataN} app data`, `Of the checked text, ${stats.dataN} ${stats.dataN === 1 ? 'item looks' : 'items look'} like app data (chat messages, AI answers, long descriptions), not interface text. They count in the score; turn on Settings › Interface only to leave them out.`));
 }
@@ -168,10 +171,46 @@ function renderChips() {
 // The Ignored count beside the score, and what it is made of (names and skipped have chips; dates, learned rules and hidden warnings may not)
 const ignoredCount = (stats) => (stats.nameN || 0) + (stats.skipN || 0);
 function ignoredParts(stats) {
+  const g = stats.ignoredParts;
+  if (g) { // 2.0.9: the page splits the ignored places into parts that add up to the total
+    const acc = Math.min(stats.acceptedN || 0, g.user);
+    return [[acc, 'untranslated ignored by you'], [g.user - acc, acc ? 'more ignored by you' : 'ignored by you'], [g.other, 'skipped'], [g.name, g.name === 1 ? 'name' : 'names'],
+      [g.learned, 'auto-ignored'], [g.unconfirmed, 'unconfirmed hidden'], [g.data, 'app data'], [g.date, g.date === 1 ? 'date or time' : 'dates and times']]
+      .filter(([k]) => k).map(([k, l]) => `${k} ${l}`).join(' + ');
+  }
   const parts = [[stats.ignoredN, 'skipped'], [stats.nameN, stats.nameN === 1 ? 'name' : 'names'], [stats.learnedN, 'auto-ignored'], [stats.unconfirmedN, 'unconfirmed hidden'], [stats.dataSkippedN, 'app data']];
   const rest = ignoredCount(stats) - parts.reduce((n, [k]) => n + (k || 0), 0);
   if (rest > 0) parts.push([rest, rest === 1 ? 'date or time' : 'dates and times']);
   return rest < 0 ? '' : parts.filter(([k]) => k).map(([k, l]) => `${k} ${l}`).join(' + ');
+}
+
+// 2.0.9: the ring is drawn from the counts beside it, one slice per count: translated (green), translated with a wording hint (blue),
+// untranslated (red) and untranslated text you ignored (grey). The score is green ÷ (green + blue + red): the grey slice is shown so you
+// can see what you set aside, but it is not in the score.
+function ringParts(stats) {
+  const word = Math.min(stats.wordOkN || 0, stats.okN || 0);
+  return [['#arc', Math.max(0, (stats.okN || 0) - word)], ['#arcWord', word], ['#arcBad', stats.badN || 0], ['#arcIgn', stats.acceptedN || 0]];
+}
+function renderRing(stats, score) {
+  const parts = ringParts(stats), total = parts.reduce((n, [, k]) => n + k, 0);
+  let start = 0;
+  for (const [sel, k] of parts) {
+    // a slice that has a count is never drawn thinner than 1% of the ring, so 1 item out of 500 is still visible
+    const len = total && k ? Math.max(1, Math.round((k / total) * 1000) / 10) : 0;
+    const c = $(sel);
+    c.setAttribute('stroke-dasharray', `${len} ${Math.round((100 - len) * 10) / 10}`);
+    c.setAttribute('stroke-dashoffset', String(-start));
+    start = Math.round((start + len) * 10) / 10;
+  }
+  const [[, good], [, word], [, bad], [, ign]] = parts;
+  const lang = nameOf(result.lang);
+  const desc = [`${good} translated`, word && `${word} translated with a wording hint`, `${bad} untranslated`, ign && `${ign} untranslated ignored by you (not in the score)`].filter(Boolean).join(', ');
+  $('#ringImg').setAttribute('aria-label', score == null ? 'Nothing to score' : `Score ${score}%: ${desc}`);
+  $('#score').title = score == null ? 'Nothing translated or untranslated was found, so there is no score' :
+    `Translated share of checked text, in ${lang}: ${good} ÷ (${good}${word ? ` + ${word}` : ''} + ${bad}) = ${score}%, counted in places on the page. `
+    + `Green: translated. ${word ? 'Blue: translated, with a wording hint. ' : ''}Red: untranslated. `
+    + `${ign ? `Grey: ${ign} untranslated ${ign === 1 ? 'item' : 'items'} you ignored, shown in the ring but not in the score. ` : ''}`
+    + 'Unclear, broken and ignored text are left out, and format hints never lower it.';
 }
 
 function render() {
@@ -180,13 +219,7 @@ function render() {
   $('#result').hidden = false;
   const { stats, score } = result;
   $('#score').textContent = score == null ? '–' : score + '%';
-  // how the score is worked out: by the amount of text, not by the number of items, so it can't be recomputed from the counts beside it
-  $('#score').title = score == null ? '' : `Share of the checked text that is in ${nameOf(result.lang)}, by length: translated ÷ (translated + untranslated). `
-    + 'Long text weighs more than short text, so it can differ from the counts. Unclear and ignored text are left out'
-    + (stats.acceptedN ? ', except untranslated text you accepted, which still counts as untranslated.' : '.');
-  const arc = $('#arc');
-  arc.setAttribute('stroke-dasharray', `${score ?? 0} 100`);
-  arc.style.stroke = score == null ? 'var(--track)' : score >= 90 ? 'var(--ok)' : score >= 60 ? 'var(--warn)' : 'var(--bad)';
+  renderRing(stats, score);
   $('#nOk').textContent = stats.okN;
   $('#nOk').parentElement.title = `Translated: ${stats.okN} ${stats.okN === 1 ? 'place' : 'places'} on the page${stats.assumedN ? `, including ${stats.assumedN} assumed (short strings counted as translated)` : ''}`;
   renderChips();
@@ -215,6 +248,7 @@ function render() {
   $('#tabBug').hidden = !stats.bugN;
   $('#tabFmt').hidden = !stats.fmtN && !counts.fmt;
   $('#tabWord').hidden = !stats.wordN;
+  $('#hintsSep').hidden = $('#tabWord').hidden && $('#tabFmt').hidden; // hints are found in text already counted, so they sit apart
   if ($(VIEWS[view]).hidden) view = 'bad';
   for (const [k, sel] of Object.entries(VIEWS)) {
     $(sel).setAttribute('aria-selected', k === view);

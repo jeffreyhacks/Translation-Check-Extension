@@ -5,13 +5,13 @@
   color-scheme:light dark;
   --ink:#14213d; --muted:#566176; --bg:#fff; --panel:#f3f5f9; --raised:#e9edf3; --line:rgba(20,33,61,.1); --track:#dde2ea; --knob:#fff;
   --accent:#14213d; --on-accent:#fff; --focus:#3b6df0; --shadow:0 8px 24px rgba(0,0,0,.12);
-  --ok:#1f9d6b; --bad:#d7263d; --bad-text:#c21f35; --unclear:#e8590c; --bug:#9b3fd0; --fmt:#0f9d8a; --word:#3b5bdb; --warn:#e0a100;
+  --ok:#1f9d6b; --bad:#d7263d; --bad-text:#c21f35; --unclear:#e8590c; --bug:#9b3fd0; --fmt:#0f9d8a; --word:#3b5bdb; --warn:#e0a100; --ignored:#a3abb9;
   --mark:#ffe14d; --mark-ink:#14213d; /* the highlighter used on the page */
   --ease:cubic-bezier(.22,1,.36,1);
 }
 @media (prefers-color-scheme:dark){
   :root{--ink:#ececee; --muted:#9d9fa8; --bg:#141518; --panel:#1d1f23; --raised:#272a2f; --line:rgba(236,236,238,.09); --track:#33363c; --knob:#9d9fa8;
-    --accent:#ececee; --on-accent:#141518; --focus:#7c9cff; --shadow:0 8px 24px rgba(0,0,0,.45); --bad-text:#ff7a8a; --mark:#c9a800; --mark-ink:#141518}
+    --accent:#ececee; --on-accent:#141518; --focus:#7c9cff; --shadow:0 8px 24px rgba(0,0,0,.45); --bad-text:#ff7a8a; --ignored:#6e7480; --mark:#c9a800; --mark-ink:#141518}
 }
 *{box-sizing:border-box}
 body{width:360px;margin:0;padding:16px;background:var(--bg);color:var(--ink);font:13px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
@@ -113,7 +113,10 @@ body.picking{min-height:332px}
 .ring{position:relative;width:84px;height:84px;flex:none;display:grid;place-items:center}
 .ring svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);stroke-width:3.2}
 .ring .track{stroke:var(--track)}
-.ring .arc{stroke:var(--ok);stroke-linecap:round;transition:stroke-dasharray .5s var(--ease),stroke .5s var(--ease)}
+.ring .arcseg{stroke:var(--c);stroke-linecap:butt;transition:stroke-dasharray .5s var(--ease),stroke-dashoffset .5s var(--ease)}
+.ring .arcseg.ok{--c:var(--ok)} .ring .arcseg.word{--c:var(--word)} .ring .arcseg.bad{--c:var(--bad)} .ring .arcseg.ign{--c:var(--ignored)}
+.hints-sep{margin:6px 8px 0;padding-top:6px;border-top:1px solid var(--line);color:var(--muted);font-size:11px;line-height:14px}
+.chip .dot{width:8px;height:8px;border-radius:50%;background:var(--ignored);flex:none}
 .ring b{position:relative;font-size:22px;line-height:1;font-weight:500}
 .stats,.stats [role=tablist]{display:grid;gap:2px}
 .stats{flex:1}

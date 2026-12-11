@@ -4,6 +4,7 @@
 import { mask, compileTerms } from './mask.js';
 import { detectBug } from './rules.js';
 import { matcher } from './learn.js';
+import { scoreOf } from './score.js';
 
 const MAX_PAGES = 300, MAX_BLOCKS = 6000;
 const clean = (s) => s.replace(/\s+/g, ' ').trim();
@@ -167,9 +168,8 @@ export async function analyzePdf({ pdfjs, data, params, send, onProgress = () =>
   }
   const order = { bug: 0, bad: 1, unsure: 2 };
   issues.sort((a, b) => order[a.verdict] - order[b.verdict] || b.len - a.len);
-  const judged = stats.ok + stats.bad;
   return {
-    kind: 'pdf', lang, requested: p.lang, mode: p.mode, pageLang: metaLang, stats, score: judged ? (stats.bad && stats.ok / judged >= 0.995 ? 99 : Math.round((stats.ok / judged) * 100)) : null, // 100% only with nothing untranslated
+    kind: 'pdf', lang, requested: p.lang, mode: p.mode, pageLang: metaLang, stats, score: scoreOf(stats), // from the counts, like web pages (2.0.9)
     issues: issues.slice(0, 300), allIssues: issues, truncated: Math.max(0, issues.length - 300), source: { status: 'pdf', pages: read }, models, live: false,
     partial: read < total ? `Only the first ${read} of ${total} pages were checked` : undefined,
   };

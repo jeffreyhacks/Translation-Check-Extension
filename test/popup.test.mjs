@@ -103,7 +103,7 @@ const chipsText = (p) => [...p.d.querySelectorAll('#chips .chip')].map((c) => c.
   t('popup: side-panel button shown in popup', p.$('#openPanel').hidden === false);
   t('popup: button says "Check page" on web pages', p.$('#scanLabel').textContent === 'Check page');
   p.$('#scan').click(); await sleep(50);
-  t('popup: scan shows result', !p.$('#result').hidden && p.$('#score').textContent === '67%' && p.$('#arc').getAttribute('stroke-dasharray') === '67 100');
+  t('popup: scan shows result', !p.$('#result').hidden && p.$('#score').textContent === '67%' && p.$('#arc').getAttribute('stroke-dasharray') === '90.9 9.1' && p.$('#arcBad').getAttribute('stroke-dasharray') === '9.1 90.9' && p.$('#arcBad').getAttribute('stroke-dashoffset') === '-90.9', ['#arc', '#arcBad'].map((s) => p.$(s).getAttribute('stroke-dasharray') + '@' + p.$(s).getAttribute('stroke-dashoffset')).join());
   const scanMsg = p.sent.find((m) => m.type === 'scan');
   t('popup: scan sends every option incl. model verification', scanMsg && scanMsg.lang === 'auto' && scanMsg.live === true && scanMsg.source === true && scanMsg.hints === false && scanMsg.related === true && scanMsg.verify === true && scanMsg.confirmedOnly === false && scanMsg.mode === 'balanced', JSON.stringify(scanMsg));
   t('popup: stats and tab counts', p.$('#nBad').textContent === '2' && p.$('#tabBad .n').textContent === '2' && p.$('#tabUnsure .n').textContent === '1' && !p.$('#tabBug').hidden && p.$('#tabFmt').hidden);
@@ -507,27 +507,31 @@ for (const [when, opts, taken] of [['before the screenshot', { away: true }, 0],
 }
 {
   // Asked: "how are these totals calculated?" The chips under the score are parts of its counts, and their descriptions say which part.
-  // (the reported popup: 46 translated incl. 6 assumed, 1 unclear, 11 ignored = 10 skipped incl. 2 accepted + 1 name, 58 scanned)
-  const R = { ...RESULT, score: 98, stats: { ...RESULT.stats, okN: 46, badN: 0, unsureN: 1, bugN: 0, nameN: 1, skipN: 10, ignoredN: 10, assumedN: 6, acceptedN: 2, learnedN: 0, scannedN: 58 }, issues: [], ignored: [] };
+  // (the reported popup: 46 translated incl. 6 assumed, 1 unclear, 11 ignored = 2 untranslated ignored by you + 8 skipped + 1 name, 58 scanned)
+  // 2.0.9: the ignored parts no longer overlap ("skipped" used to include what you ignored), so they add up to the Ignored count.
+  const R = { ...RESULT, score: 100, stats: { ...RESULT.stats, okN: 46, badN: 0, unsureN: 1, bugN: 0, nameN: 1, skipN: 10, ignoredN: 8, assumedN: 6, acceptedN: 2, userIgnoredN: 2, learnedN: 0, scannedN: 58,
+    ignoredParts: { user: 2, name: 1, unconfirmed: 0, learned: 0, data: 0, date: 0, other: 8 } }, issues: [], ignored: [] };
   const p = await boot('popup.html', 'https://shop.example.com/x', { result: R });
   p.$('#scan').click(); await sleep(60);
   const chipBy = (re) => [...p.d.querySelectorAll('#chips .chip')].find((c) => re.test(c.textContent));
-  const sk = chipBy(/10 skipped/), nm = chipBy(/1 name/), as = chipBy(/6 assumed/);
-  t('totals: "skipped" is described as part of the 11 ignored, with the 2 accepted inside it, and no longer claims names', sk && /Part of the 11 ignored/.test(sk.title) && /including the 2 accepted untranslated/.test(sk.title) && !/codes, names/.test(sk.title) && /Names have their own chip/.test(sk.title), sk && sk.title);
+  const sk = chipBy(/8 skipped/), nm = chipBy(/1 name/), as = chipBy(/6 assumed/), ac = chipBy(/2 untranslated ignored by you/);
+  t('totals: "skipped" is described as part of the 11 ignored, and claims neither names nor what you ignored', sk && /Part of the 11 ignored/.test(sk.title) && !/codes, names/.test(sk.title) && /have their own chips/.test(sk.title), sk && sk.title);
+  t('totals: untranslated text you ignored is its own part of the 11 ignored, not inside "skipped"', ac && /part of the 11 ignored/.test(ac.title) && !chipBy(/more items? ignored by you/), chipsText(p));
   t('totals: "name" is part of the ignored count', nm && /Part of the 11 ignored/.test(nm.title), nm && nm.title);
   t('totals: "assumed" is part of the translated count', as && /Part of the 46 translated/.test(as.title), as && as.title);
-  t('totals: the Ignored count shows what it is made of', /11 places on the page = 10 skipped \+ 1 name$/.test(p.$('#tabSkip').title), p.$('#tabSkip').title);
+  t('totals: the Ignored count shows what it is made of', /11 places on the page = 2 untranslated ignored by you \+ 8 skipped \+ 1 name$/.test(p.$('#tabSkip').title), p.$('#tabSkip').title);
   t('totals: the translated count says it includes the assumed', /including 6 assumed/.test(p.$('#nOk').parentElement.title), p.$('#nOk').parentElement.title);
   t('totals: the counts add up to the scanned chip', 46 + 0 + 1 + Number(p.$('#tabSkip .n').textContent) === 58 && /58 scanned/.test(chipsText(p)), chipsText(p));
 }
 {
-  // Bug: 99% with 0 untranslated. Untranslated text you accepted is named next to the score, and the chip opens the Ignored tab.
-  const R = { ...RESULT, score: 99, stats: { ...RESULT.stats, badN: 0, unsureN: 0, acceptedN: 1 }, issues: [],
+  // Untranslated text you ignored is named next to the score and drawn as the grey slice of the ring (out of the score since 2.0.9);
+  // the chip opens the Ignored tab.
+  const R = { ...RESULT, score: 100, stats: { ...RESULT.stats, badN: 0, unsureN: 0, acceptedN: 1 }, issues: [],
     ignored: [{ id: 40, verdict: 'skip', kind: 'text', text: 'Customer Support Hub', reason: 'Ignored by you', byUser: true, count: 1, occ: [{ id: 40 }] }] };
   const p = await boot('popup.html', 'https://shop.example.com/x', { result: R });
   p.$('#scan').click(); await sleep(60);
   const c = p.$('#chips .chip.accepted');
-  t('accepted chip: 99% with 0 untranslated says why', p.$('#score').textContent === '99%' && p.$('#nBad').textContent === '0' && c && /1 accepted untranslated/.test(c.textContent) && /still count as untranslated/.test(c.title), chipsText(p));
+  t('ignored-untranslated chip: named next to the score, out of the score, drawn as the grey slice', p.$('#score').textContent === '100%' && p.$('#nBad').textContent === '0' && c && /1 untranslated ignored by you/.test(c.textContent) && /grey slice of the ring, not in the score/.test(c.title) && p.$('#arcIgn').getAttribute('stroke-dasharray') !== '0 100', chipsText(p));
   c.click(); await sleep(20);
   t('accepted chip: click opens the Ignored tab', p.$('#tabSkip').getAttribute('aria-selected') === 'true' && /Customer Support Hub/.test(p.$('#list').textContent));
   const q = await boot('popup.html', 'https://shop.example.com/x', { result: { ...RESULT, score: 100, stats: { ...RESULT.stats, badN: 0 } } });
@@ -541,7 +545,7 @@ for (const [when, opts, taken] of [['before the screenshot', { away: true }, 0],
   const p = await boot('popup.html', 'https://shop.example.com/x', { result: hiPage });
   p.$('#scan').click(); await sleep(60);
   t('banner: not shown when most of the checked text is in the target, even if the warnings are mostly English', p.$('#mismatch').hidden, p.$('#mismatchText').textContent);
-  t('score: the tooltip says how it is worked out', /by length: translated ÷ \(translated \+ untranslated\)/.test(p.$('#score').title), p.$('#score').title);
+  t('score: the tooltip says what it measures and works it out from the counts', /^Translated share of checked text/.test(p.$('#score').title) && /29 ÷ \(29 \+ 16\) = 48%/.test(p.$('#score').title), p.$('#score').title);
   const c = p.$('#chips .chip.accepted');
   t('unconfirmed chip: hidden warnings are counted, and the chip opens the Ignored tab', c && /2 unconfirmed hidden/.test(c.textContent), chipsText(p));
   const q = await boot('popup.html', 'https://shop.example.com/x', { result: { ...hiPage, stats: { ...hiPage.stats, ok: 100 } } });
@@ -693,6 +697,33 @@ for (const [when, opts, taken] of [['before the screenshot', { away: true }, 0],
   p.$('#expIgnore').click(); await sleep(30);
   const exp = JSON.parse(await readBlob(p.w, p.downloads.filter((d) => d.size).pop()));
   t('lang ignore 209: export carries them', exp.langs.de.global.includes('Speichern') && exp.global.includes('Acme'), JSON.stringify(exp));
+}
+
+{
+  // 2.0.9 bug report: "54%" with 36 translated, 2 untranslated and 1 wording; categories adding up to 127 of 96 scanned; "58 ignored" next to
+  // 13 accepted + 38 skipped + 31 ignored by you. The same counts now give a ring drawn from the counts and parts that add up.
+  const R = { ...RESULT, lang: 'de', pageLang: 'de', live: true, score: 92, issues: [], ignored: [],
+    stats: { ok: 300, bad: 600, okN: 36, badN: 2, unsureN: 0, bugN: 0, wordN: 1, wordOkN: 1, fmtN: 30, nameN: 0, skipN: 58, assumedN: 0, learnedN: 0,
+      acceptedN: 13, userIgnoredN: 31, ignoredN: 7, scannedN: 96, ignoredParts: { user: 31, name: 0, unconfirmed: 0, learned: 0, data: 0, date: 20, other: 7 } } };
+  const p = await boot('popup.html', 'https://kh.example.com/admin/projects', { result: R });
+  p.$('#scan').click(); await sleep(60);
+  const dash = (sel) => Number(p.$(sel).getAttribute('stroke-dasharray').split(' ')[0]);
+  const ct = chipsText(p);
+  t('score 209: each slice of the ring matches its count (35 translated, 1 wording, 2 untranslated, 13 ignored by you, of 51)',
+    dash('#arc') === 68.6 && dash('#arcWord') === 2 && dash('#arcBad') === 3.9 && dash('#arcIgn') === 25.5, ['#arc', '#arcWord', '#arcBad', '#arcIgn'].map(dash).join());
+  t('score 209: the red slice is thin, as 2 untranslated should be', dash('#arcBad') < 5);
+  t('score 209: the score is labelled and worked out from the counts', /^Translated share of checked text, in German: 35 ÷ \(35 \+ 1 \+ 2\) = 92%/.test(p.$('#score').title) && /Grey: 13 untranslated items you ignored, shown in the ring but not in the score/.test(p.$('#score').title), p.$('#score').title);
+  t('score 209: the ring has a text description for screen readers', /^Score 92%: 35 translated, 1 translated with a wording hint, 2 untranslated, 13 untranslated ignored by you/.test(p.$('#ringImg').getAttribute('aria-label')));
+  const n = (re) => Number((ct.match(re) || [])[1] || 0);
+  const parts = n(/(\d+) untranslated ignored by you/) + n(/(\d+) more items? ignored by you/) + n(/(\d+) skipped/) + n(/(\d+) dates and times/);
+  t('score 209: the ignored chips add up to the Ignored count (13 + 18 + 7 + 20 = 58)', parts === 58 && Number(p.$('#tabSkip .n').textContent) === 58 && /18 more items ignored by you/.test(ct) && /20 dates and times/.test(ct), ct);
+  t('score 209: the Ignored tab says what it is made of', /58 places on the page = 13 untranslated ignored by you \+ 18 more ignored by you \+ 7 skipped \+ 20 dates and times$/.test(p.$('#tabSkip').title), p.$('#tabSkip').title);
+  t('score 209: translated + untranslated + ignored = scanned; wording and format sit apart as hints', 36 + 2 + 58 === 96 && /96 scanned/.test(ct) && !p.$('#hintsSep').hidden
+    && p.$('#tabSkip').compareDocumentPosition(p.$('#hintsSep')) & 4 && p.$('#hintsSep').compareDocumentPosition(p.$('#tabWord')) & 4 && p.$('#hintsSep').compareDocumentPosition(p.$('#tabFmt')) & 4);
+  t('score 209: the scanned chip explains how the counts add up', /translated \+ untranslated \+ ignored = 96/.test([...p.d.querySelectorAll('#chips .chip')].find((c) => /96 scanned/.test(c.textContent)).title));
+  const q = await boot('popup.html', 'https://shop.example.com/x', { result: { ...RESULT, stats: { ...RESULT.stats, fmtN: 0, wordN: 0 } } });
+  q.$('#scan').click(); await sleep(60);
+  t('score 209: no hints, no hint heading', q.$('#hintsSep').hidden);
 }
 
 console.log(`\npopup: ${pass} passed, ${fail} failed`);

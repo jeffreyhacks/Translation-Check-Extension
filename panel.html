@@ -80,7 +80,7 @@
   <section id="result" hidden>
     <div class="hero">
       <div class="ring" id="ring">
-        <svg viewBox="0 0 36 36"><circle class="track" cx="18" cy="18" r="15.9" pathLength="100"/><circle class="arc" id="arc" cx="18" cy="18" r="15.9" pathLength="100" stroke-dasharray="0 100"/></svg>
+        <svg viewBox="0 0 36 36" role="img" id="ringImg" aria-label=""><circle class="track" cx="18" cy="18" r="15.9" pathLength="100"/><circle class="arcseg ok" id="arc" cx="18" cy="18" r="15.9" pathLength="100" stroke-dasharray="0 100"/><circle class="arcseg word" id="arcWord" cx="18" cy="18" r="15.9" pathLength="100" stroke-dasharray="0 100"/><circle class="arcseg bad" id="arcBad" cx="18" cy="18" r="15.9" pathLength="100" stroke-dasharray="0 100"/><circle class="arcseg ign" id="arcIgn" cx="18" cy="18" r="15.9" pathLength="100" stroke-dasharray="0 100"/></svg>
         <b id="score">–</b>
       </div>
       <div class="stats">
@@ -89,9 +89,10 @@
           <button role="tab" class="stat bad" id="tabBad" aria-selected="true" title="Untranslated"><i></i><b class="n" id="nBad">0</b><span class="lbl">untranslated</span></button>
           <button role="tab" class="stat unsure" id="tabUnsure" aria-selected="false" title="Can’t tell"><i></i><b class="n" id="nUnsure">0</b><span class="lbl">unclear</span></button>
           <button role="tab" class="stat bug" id="tabBug" aria-selected="false" title="Broken text" hidden><i></i><b class="n">0</b><span class="lbl">broken</span></button>
-          <button role="tab" class="stat word" id="tabWord" aria-selected="false" title="Wording hints" hidden><i></i><b class="n">0</b><span class="lbl">wording</span></button>
-          <button role="tab" class="stat fmt" id="tabFmt" aria-selected="false" title="Format hints" hidden><i></i><b class="n">0</b><span class="lbl">format</span></button>
           <button role="tab" class="stat skip" id="tabSkip" aria-selected="false" title="Ignored" hidden><i></i><b class="n">0</b><span class="lbl">ignored</span></button>
+          <div class="hints-sep" id="hintsSep" role="presentation" title="Wording and format hints are found in text already counted above, so they don’t add to the scanned total. Format hints never lower the score." hidden>Hints in that text</div>
+          <button role="tab" class="stat word" id="tabWord" aria-selected="false" title="Wording hints, in text already counted above (translated places with one are the blue slice of the ring)" hidden><i></i><b class="n">0</b><span class="lbl">wording</span></button>
+          <button role="tab" class="stat fmt" id="tabFmt" aria-selected="false" title="Format hints (dates, numbers, prices), in text already counted above. They never lower the score" hidden><i></i><b class="n">0</b><span class="lbl">format</span></button>
         </div>
       </div>
     </div>

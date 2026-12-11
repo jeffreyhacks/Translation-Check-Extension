@@ -150,5 +150,23 @@ const list = (r) => JSON.stringify(r.issues.map((i) => [i.verdict, i.text, i.rea
   t('auto 209 page: other sites are not checked', !(await off.call({ type: 'status' })).result);
 }
 
+// ---------- score bug (2.0.9): counts that add up, a score worked out from them, and untranslated text you ignore out of the score ----------
+{
+  const HTML = fs.readFileSync('test/e2e/site/de-score.html', 'utf8');
+  const sopts = { type: 'scan', lang: 'de', attrs: true, unsure: true, mode: 'balanced', source: false, live: false };
+  const NAMES = ['Coating Line 2: Process Engineer Knowledge Transfer', 'Customer Support Hub Migration', 'Payment Platform Migration Planning', 'Riverside Cold-Chain Warehouse Rollout', 'Quarterly Inventory Forecasting Review'];
+  const fromCounts = (s) => { const j = s.okN + s.badN, g = s.okN - s.wordOkN, p = Math.round((g / j) * 100); return p === 100 && g < j ? 99 : p; };
+  const sum = (o) => Object.values(o).reduce((n, k) => n + k, 0);
+  const base = await loadNew(HTML, { url: 'https://kh.example.com/admin/projects' }).call(sopts);
+  const r = await loadNew(HTML, { url: 'https://kh.example.com/admin/projects' }).call({ ...sopts, ignore: NAMES });
+  const s = r.stats;
+  t('score 209: the score is worked out from the counts beside it (translated without a wording hint ÷ (translated + untranslated))', r.score === fromCounts(s) && base.score === fromCounts(base.stats), JSON.stringify([r.score, base.score, s]));
+  t('score 209: untranslated text you ignore leaves the score (the score goes up), and is counted for the ring', s.acceptedN === 4 && s.badN === base.stats.badN - 4 && r.score > base.score && s.okN === base.stats.okN, JSON.stringify([base.score, r.score, s.acceptedN]));
+  t('score 209: the main categories add up to the scanned total, hints are on top', s.scannedN === s.okN + s.badN + s.unsureN + s.bugN + s.nameN + s.skipN && s.fmtN > 0 && s.wordOkN === 1, JSON.stringify(s));
+  t('score 209: format hints never lower the score', s.fmtN > 0 && r.score === fromCounts(s));
+  t('score 209: the ignored parts add up to the Ignored count, each place in one part', sum(s.ignoredParts) === s.nameN + s.skipN && s.ignoredParts.user === NAMES.length && s.ignoredParts.date === 5 && s.userIgnoredN === NAMES.length, JSON.stringify(s.ignoredParts));
+  t('score 209: "skipped" no longer includes what you ignored or dates', s.ignoredN === s.ignoredParts.other, JSON.stringify(s));
+}
+
 console.log(`\n2.0.9: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

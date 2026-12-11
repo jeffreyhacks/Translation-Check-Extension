@@ -2,7 +2,7 @@
 //   - consistency: the same label written two ways on one page ("Manuel de l'utilisateur" on the button, "Manuel utilisateur" in its tooltip);
 //   - known word-for-word translations (calques) of English business terms that read oddly or mean something else ("points de douleur" for
 //     "pain points", "rapport" for "rapport building": in French "rapport" means "report").
-// They are hints (listed under Format, never in the score). They are not a translation-quality review: judging whether a translation is
+// They are hints, listed under Wording; translated text with one is not counted as fully translated in the score (2.0.9, see score.js). They are not a translation-quality review: judging whether a translation is
 // right needs the source text and a translation model, which this extension doesn't have (nothing leaves the browser).
 // Pure functions, no DOM.
 
