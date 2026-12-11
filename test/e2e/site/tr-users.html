@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- KH Admin "Users" page in Turkish (2.0.9 accuracy review): role tabs and role badges left in English, short Turkish labels ("Dil", "Ad", "Aktif")
+     that used to be flagged. <html lang> says "en"; the app stores its language in localStorage (set by the test). -->
+<html lang="en"><head><meta charset="utf-8"><title>Knowledge Harvester</title></head>
+<body>
+<header class="flex items-center justify-between border-b px-6 py-3">
+  <nav aria-label="breadcrumb"><ol class="flex gap-2 text-sm"><li><a href="/admin">Gösterge paneli</a></li><li>Kullanıcılar</li></ol></nav>
+  <button aria-label="Notifications (F8)" class="rounded-full p-2"><svg width="16" height="16"></svg></button>
+</header>
+<main class="p-6">
+  <h1 class="text-2xl font-semibold">Kullanıcı yönetimi</h1>
+  <p class="text-sm text-muted-foreground">Etkin çalışanları yönetin, yeni davetler gönderin ve bekleyen istekleri takip edin.</p>
+  <div role="tablist" class="inline-flex rounded-md bg-muted p-1">
+    <button role="tab" aria-selected="true" class="rounded-sm px-3 py-1 text-sm">Employees</button>
+    <button role="tab" aria-selected="false" class="rounded-sm px-3 py-1 text-sm">Managers</button>
+    <button role="tab" aria-selected="false" class="rounded-sm px-3 py-1 text-sm">Active</button>
+  </div>
+  <table class="w-full text-sm">
+    <thead><tr><th>Ad</th><th>E-posta</th><th>Dil</th><th>Rol</th><th>Durum</th></tr></thead>
+    <tbody>
+      <tr><td>Elif Yılmaz</td><td>elif@example.com</td><td>Türkçe</td><td><span class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold">Reviewer</span></td><td><span class="rounded-full px-2 text-xs">Aktif</span></td></tr>
+      <tr><td>Mehmet Kaya</td><td>mehmet@example.com</td><td>Türkçe</td><td><span class="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold">Contributor</span></td><td><span class="rounded-full px-2 text-xs">Aktif</span></td></tr>
+    </tbody>
+  </table>
+  <h2 class="text-lg font-semibold">Sonuçsuz aramalar</h2>
+  <p class="text-sm">Kullanıcıların sonuç bulamadığı aramalar burada listelenir ve içerik eksiklerini gösterir.</p>
+</main>
+</body></html>

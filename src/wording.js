@@ -2,7 +2,7 @@
 //   - consistency: the same label written two ways on one page ("Manuel de l'utilisateur" on the button, "Manuel utilisateur" in its tooltip);
 //   - known word-for-word translations (calques) of English business terms that read oddly or mean something else ("points de douleur" for
 //     "pain points", "rapport" for "rapport building": in French "rapport" means "report").
-// They are hints (listed under Format, never in the score). They are not a translation-quality review: judging whether a translation is
+// They are hints, listed under Wording; translated text with one is not counted as fully translated in the score (2.0.9, see score.js). They are not a translation-quality review: judging whether a translation is
 // right needs the source text and a translation model, which this extension doesn't have (nothing leaves the browser).
 // Pure functions, no DOM.
 
@@ -21,6 +21,7 @@ const linksOf = (lang) => { if (!linkSet.has(lang)) linkSet.set(lang, new Set((L
 const base = (l) => String(l || '').toLowerCase().split(/[-_]/)[0];
 const tokens = (t) => [...t.matchAll(/\p{L}[\p{L}\p{M}]*/gu)].map((m) => ({ w: m[0].toLowerCase(), at: m.index, end: m.index + m[0].length }));
 const norm = (s) => s.toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
+const bare = (s) => norm(s).replace(/[\d\s.,:/()+-]+/g, ' ').trim();
 
 /**
  * Labels written two ways on the same page. A label (two to five words, up to 40 characters) is compared with every other text: where the same
@@ -52,6 +53,8 @@ export function variants(texts, lang) {
       }
       if (n < key.length) continue;
       const theirs = uniq[j].slice(other[k].at, other[last].end);
+      // two values of one template ("Aktualisiert 13 Nov, 13:27" and "Aktualisiert 11 Nov, 9:10") differ only in dates, times or numbers
+      if (bare(theirs) === bare(label.slice(ts[0].at, ts[ts.length - 1].end))) continue;
       if (norm(theirs) !== own) { out.set(label, theirs); break; }
     }
   });

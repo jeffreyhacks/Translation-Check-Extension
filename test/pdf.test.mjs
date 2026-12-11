@@ -49,5 +49,30 @@ t('pdf: image-only PDF gives a clear message', /No selectable text/.test(scan.er
 // confirmed only + ignore list
 const ign = await run('de-mixed.pdf', { lang: 'de', ignore: ['This section explains how to configure the scoring rubric and how to invite new participants to a training session', 'Please read it carefully before you start'] });
 t('pdf: ignore list applies', !ign.issues.some((i) => i.verdict === 'bad' && /scoring rubric/.test(i.text)));
+// decisions made in the popup: "Untranslated" marks and rules learned from Ignore
+{
+  const fake = (...texts) => ({ getDocument: () => ({ promise: Promise.resolve({ numPages: 1, getMetadata: async () => ({ info: {} }),
+    getPage: async () => ({ getTextContent: async () => ({ items: texts.map((s, k) => it(s, 700 - 60 * k, 11, true)) }) }) }) }) });
+  const german = 'Verwalten Sie Szenarien und Systemkonfiguration für Ihr Team.';
+  const check = (params, ...texts) => analyzePdf({ pdfjs: fake(...texts), data: new Uint8Array(), params: { lang: 'de', ...params }, send });
+  const m = await check({ marked: [german.toUpperCase(), 'AB-1001'] }, german, 'AB-1001');
+  const row = m.issues.find((i) => i.text === german);
+  t('pdf: text you marked is listed as untranslated, with the models’ reading kept', row?.verdict === 'bad' && row.marked && row.reason === 'Marked untranslated by you' && !!row.modelReason && m.score === 0, JSON.stringify([row, m.score]));
+  t('pdf: a marked code is listed too', m.issues.some((i) => i.text === 'AB-1001' && i.verdict === 'bad' && i.marked), JSON.stringify(m.issues));
+  const english = 'Please read it carefully before you start';
+  const term = await check({ learned: [{ type: 'term', scope: '*', value: english }] }, german, english);
+  t('pdf: a learned term rule applies', !term.issues.some((i) => i.text === english), JSON.stringify(term.issues));
+  const shape = await check({ learned: [{ type: 'shape', scope: '*', value: 'ident' }] }, german, 'please_read_this');
+  t('pdf: a learned shape rule applies and is counted', shape.stats.learnedN === 1 && !shape.issues.some((i) => i.text === 'please_read_this'), JSON.stringify([shape.stats, shape.issues]));
+}
+// limits are said out loud: a document cut off at 300 pages is not reported as fully checked
+{
+  const long = (numPages) => ({ getDocument: () => ({ promise: Promise.resolve({ numPages, getMetadata: async () => ({ info: {} }),
+    getPage: async () => ({ getTextContent: async () => ({ items: [it('Verwalten Sie Szenarien und Systemkonfiguration für Ihr Team.', 700, 11, true)] }) }) }) }) });
+  const check = (n) => analyzePdf({ pdfjs: long(n), data: new Uint8Array(), params: { lang: 'de' }, send });
+  const cut = await check(301), whole = await check(300);
+  t('pdf: more than 300 pages is reported as partly checked', cut.partial === 'Only the first 300 of 301 pages were checked', JSON.stringify(cut.partial));
+  t('pdf: 300 pages is a full check', !whole.partial, JSON.stringify(whole.partial));
+}
 console.log(`\npdf: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

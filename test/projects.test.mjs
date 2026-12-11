@@ -1,7 +1,7 @@
 // Reported: German "Projekte" list. "Smart Service Analytics", "Testproj123" and "Solan → Bhayla Manufacturing Transition" got no result at all
 // (assumed translated, cleared by their section, or masked away as a code), unclear text was not marked on the page, and there was no way to see
 // that every item was checked.
-import { loadNew, page, sleep } from './harness.mjs';
+import { loadNew, page, sleep, userClick } from './harness.mjs';
 import fs from 'fs';
 
 let pass = 0, fail = 0;
@@ -29,8 +29,10 @@ const NAMES = ['Truecost', 'Testproj123', 'Customer Support Hub', 'Skill Scout',
   const ex = await h.call({ type: 'export' });
   const ign = ex.issues.filter((i) => i.verdict === 'skip');
   t('export: ignored items are exported with a reason (dates here)', ign.length && ign.every((i) => i.reason && i.selector), JSON.stringify(ign.slice(0, 3)));
-  t('export: ignored + listed occurrences match the coverage count minus translated text',
-    ex.issues.reduce((n, i) => n + (i.verdict === 'fmt' ? 0 : i.count), 0) === s.scannedN - s.okN, JSON.stringify([ex.issues.length, s]));
+  // (2.0.9: text Balanced assumed translated is counted as translated but exported too, under Ignored with the reason "Assumed translated")
+  t('export: ignored + listed occurrences match the coverage count minus translated text, plus the assumed',
+    ex.issues.reduce((n, i) => n + (i.verdict === 'fmt' ? 0 : i.count), 0) === s.scannedN - s.okN + s.assumedN, JSON.stringify([ex.issues.length, s]));
+  t('export: assumed items say so', s.assumedN === 0 || ex.issues.some((i) => i.verdict === 'skip' && /^Assumed translated/.test(i.reason)), JSON.stringify(ign.map((i) => i.reason)));
 }
 
 // generic: codes in a column of codes stay ignored (no flood of unclear items); German names in a column are not touched
@@ -71,7 +73,10 @@ const NAMES = ['Truecost', 'Testproj123', 'Customer Support Hub', 'Skill Scout',
   t('hover: a card shows "Unclear", the reason and the model agreement', /Unclear/.test(txt) && /Name or title\? Could be untranslated/.test(txt) && /\d\/3 models/.test(txt), txt);
   const buttons = host ? [...host.shadowRoot.querySelectorAll('button')].map((b) => b.textContent) : [];
   t('hover: the card offers "Not translated", "Ignore" and "OK"', buttons.join() === 'Not translated,Ignore,OK', buttons.join());
-  host.shadowRoot.querySelector('button').click();
+  host.shadowRoot.querySelector('button').click(); // the page's own script pressing it
+  await sleep(200);
+  t('hover: a button pressed by a page script does nothing', !sets.length && !store.marked, JSON.stringify(store));
+  userClick(h.w, host.shadowRoot.querySelector('button'));
   await sleep(400);
   t('hover: "Not translated" saves the text in the marked list for this site', sets.length && store.marked.sites['knowledge-harvestor.artisanscloud.com'].includes('Smart Service Analytics'), JSON.stringify(store));
   const st = await h.call({ type: 'status' });
@@ -83,10 +88,12 @@ const NAMES = ['Truecost', 'Testproj123', 'Customer Support Hub', 'Skill Scout',
   cell2.dispatchEvent(new h.w.MouseEvent('mousemove', { bubbles: true, clientX: 60, clientY: 60 }));
   await sleep(80);
   const host2 = [...d.documentElement.children].find((e) => e.shadowRoot);
-  [...host2.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'Ignore').click();
+  userClick(h.w, [...host2.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'Ignore'));
   await sleep(400);
   const st2 = await h.call({ type: 'status' });
-  t('hover: "Ignore" puts the text on this site\'s ignore list and it is no longer listed', store.ignore.sites['knowledge-harvestor.artisanscloud.com'].includes('Testproj123') && !st2.result.issues.some((i) => i.text === 'Testproj123'), JSON.stringify(store.ignore));
+  const igLang = st2.result.lang;
+  t('hover: "Ignore" puts the text on this site\'s ignore list for the checked language and it is no longer listed', store.ignore.langs[igLang].sites['knowledge-harvestor.artisanscloud.com'].includes('Testproj123') && !st2.result.issues.some((i) => i.text === 'Testproj123'), JSON.stringify(store.ignore));
+  t('hover (2.0.9): the all-language list is left alone', !(store.ignore.sites?.['knowledge-harvestor.artisanscloud.com'] || []).includes('Testproj123'), JSON.stringify(store.ignore));
   t('hover: the earlier mark is kept', st2.result.issues.find((i) => i.text === 'Smart Service Analytics')?.marked);
   const ex = await h.call({ type: 'export' });
   t('export: the ignored text is listed as ignored, with the reason', ex.issues.some((i) => i.text === 'Testproj123' && i.verdict === 'skip' && /^Ignored by you \(the models read it as unclear/.test(i.reason)), JSON.stringify(ex.issues.filter((i) => i.verdict === 'skip').map((i) => [i.text, i.reason])));

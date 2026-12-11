@@ -1,4 +1,4 @@
-# Translation Check 2.0.8
+# Translation Check 2.0.9
 
 A Chrome extension for localization QA. It checks whether a web page, or a PDF open in the browser, is fully in the language you expect,
 and highlights the text that isn't: leftover English on a German page, Danish on a Dutch page, a translation key such as
@@ -18,35 +18,44 @@ Requires Chrome 114 or later (or another Chromium browser of the same version).
 2. Under **Page should be in**, pick the target language, or keep **Page's own language**.
 3. Click **Check page**.
 
-The popup shows a score (the share of the page's text that is in the target language) and lists the findings in tabs:
+The popup shows a score (the share of the page's text that is in the target language) and the counts beside it. Click a count to list those findings:
 
-| Tab | What it lists |
+| Count | What it lists |
 |---|---|
 | **Untranslated** | Text in another language than the target. Highlighted in yellow with a red wavy underline on the page. |
-| **Unclear** | Text the models can't judge with confidence (very short text, names and titles, words shared by several languages), always with a reason. An orange wavy underline on the page. |
+| **Unclear** | Text the models can't judge with confidence (very short text, names and titles, words shared by several languages), always with a reason. An orange wavy underline on the page. Shown when something is found. |
 | **Broken** | Leaked translation keys (`checkout.button.save`), unfilled placeholders (`{{name}}`, `%s`, `{0}`), `undefined`/`NaN`, `[object Object]` and missing-translation markers. Shown only when something is found. |
 | **Ignored** | Names, codes and IDs, technical terms, dates and times, and what you ignored, each with its reason. What you ignored is listed first and has **Restore**, which takes it off the ignore list and puts it back in the tab it came from. Shown when something was ignored. |
-| **Format** | Date and time formats that don't fit the language (always checked), number and price formats (with *Format hints* on), and wording hints: the same label written two ways on the page, and known word-for-word translations of English terms. Shown when something is found. |
+| **Wording** | Text in the target language that reads as a translation problem: known word-for-word translations of English terms ("points de douleur" for *pain points*) and the same label written two ways on the page. A dotted blue underline on the page. Translated text with a wording hint is the blue slice of the ring and is not counted as fully translated in the score. Shown when something is found. |
+| **Format** | Date and time formats that don't fit the language (always checked) and number and price formats (with *Format hints* on). A dotted green underline on the page. Never in the score. Shown when something is found. |
 
 Click a row to scroll to it on the page; **‹ ›** step through the list. Each row shows:
 - **where the text is**: *button · Navigation “Main menu”*, *table cell · Table › “Projektgesundheitsübersicht”*, plus the text just before and after it;
 - **how the three models voted**: three dots (red: another language, green: the target, grey: no answer) and a ✓ when at least two agree;
 - **why it was flagged**: *Looks like English text*, *Name or title? Two language models read it as English*, *Identical to the source-language page*, and so on.
 
-Chips under the score summarise the check: the language checked, how many names and codes were skipped, and whether live updates are on.
-*N accepted untranslated* (untranslated text you accepted, which still counts against the score) and *N unconfirmed hidden* open the Ignored tab.
-The score is worked out by the amount of text, not the number of items (point at it for the formula), and the *Wrong target?* banner
-appears only when more of the checked text is in another language than in the target.
+Chips under the score summarise the check: the language checked, how many text items were scanned, the parts of the Ignored count, and whether live updates are on.
+*N untranslated ignored by you* and *N unconfirmed hidden* open the Ignored tab. The *Wrong target?* banner appears only when more of
+the checked text is in another language than in the target.
+
+### The score and the ring
+The score is the **translated share of checked text**, worked out from the counts beside it (point at it to see the sum):
+translated without a wording hint ÷ (translated + untranslated). Unclear, broken and ignored text are left out, and format hints never
+lower it. The ring is drawn from the same counts, one slice each: green translated, blue translated with a wording hint, red untranslated,
+and grey for untranslated text you ignored, which is shown so you can see what you set aside but is not in the score.
+*36 translated (1 with a wording hint), 2 untranslated, 13 ignored by you* gives 35 ÷ (35 + 1 + 2) = 92%, with a thin red slice.
 
 ### Coverage: nothing is skipped silently
-Every text item the check finds ends up in exactly one category, and the line under the chips counts them:
-*71 scanned · 33 translated · 7 not translated · 13 unclear · 18 ignored*. If the numbers didn't add up, something would have been
-skipped. **Ignored** covers names, codes and IDs, technical terms, dates and times (their format is checked under Format), your ignore
-list and rules learned from it; each is exported with its reason. A legend above the list shows what the underlines on the page mean.
+Every text item the check finds ends up in exactly one of the counts beside the score, and they add up to the *scanned* chip:
+*71 scanned* = 33 translated + 7 untranslated + 13 unclear + 18 ignored. If the numbers didn't add up, something would have been
+skipped. **Wording** and **Format** sit apart under *Hints in that text*: they are found in text already counted, so they don't add to the
+scanned total. **Ignored** covers names, codes and IDs, technical terms, dates and times (their format is checked under Format), your ignore
+list and rules learned from it; each is exported with its reason. Its chips don't overlap and add up to it, and the Ignored tab's tooltip
+shows the sum: *58 = 13 untranslated ignored by you + 18 more ignored by you + 7 skipped + 20 dates and times*.
 
 ### On the page
 Untranslated text keeps its yellow highlight and red wavy underline; unclear text gets an orange wavy underline (with *Mark unclear text*,
-on by default). The wavy underlines are only on the page: the popup's legend shows the same colours as plain dots, like the tabs.
+on by default). The underline colours are the same as the dots beside the counts in the popup.
 
 With *Card on underlined text* (Settings › On the page, on by default) pointing at underlined text shows a small card with the reason
 and how many models read another language, and you can act there:
@@ -55,13 +64,13 @@ and how many models read another language, and you can act there:
 - **Unmark** (text you marked as untranslated): undoes your mark, back to **Unclear** (or to what the models said).
 - **Ignore**: the text is put on this site's ignore list and moves to the **Ignored** tab (*Ignored by you*, with what the models read).
 
-Ignoring never makes text *translated*. The Translated count only counts text in the page's language, and text the models read as
-untranslated still counts against the percentage after you ignore it: it is still English on the page, it just isn't listed as a problem.
+Ignoring never makes text *translated*: the Translated count only counts text in the page's language. Untranslated text you ignore
+leaves the score (it goes up) and is shown as the grey slice of the ring, so what you set aside stays visible. OK changes nothing.
 The decision goes into the same lists as the popup's buttons, the page is checked again, and an open popup or side panel follows.
 With the card switched off, decide with the buttons on each row in the popup; switching it on or off applies to the checked page at once.
 
-Tab counts are rows in the list (the same text in several places is one row, ×N), the same number the **‹ ›** navigator steps through;
-the big numbers next to the score count every place on the page.
+The counts beside the score are places on the page. The **‹ ›** navigator steps through rows (the same text in several places is one
+row, ×N), so it can show fewer; point at a count to see both.
 
 ### Repeated text
 The same text with the same verdict is one row, marked **×N**. Click it again (or use **‹ ›** under it, *Copy 2 of 3*) to visit each place it
@@ -76,6 +85,13 @@ Every row under **Unclear** has two buttons:
   moves the text to the Ignored tab (with **Restore**) and never counts it as translated.
 
 The latest choice wins: marking an ignored text removes it from the ignore list, and the other way round.
+
+**Ignore belongs to the language that was checked.** Text ignored on a German check is ignored on later German checks only: check the same
+page in English and it is listed again. After an Ignore, a note under the score says *ignored in German only* with an **All languages**
+button, for brand and product names that are never translated. Settings › *Ignored in one language* lists these texts by language, with
+**All languages** and **Remove**. Terms typed into the two ignore boxes, and lists saved before 2.0.9, apply in every language. A chip beside
+the score (*N items ignored by you*) says how many items the ignore list hides on the current check. **Restore** in the Ignored tab
+takes a text off the all-language lists and the checked language's list; what was ignored for another language stays ignored there.
 
 ### Ignore that learns
 Ignore remembers what the text looked like, where it was and which language was checked, and three similar Ignores make a rule:
@@ -100,17 +116,23 @@ listed at all; text read as another language (English, German…) stays a findin
 - **CSV**: one row per finding, untranslated, unclear (type *Needs review*) and ignored items alike (each with its reason, so the export matches the coverage
   count), with type, text, reason, detected language, model agreement, element type (*where*: tab, heading, table cell,
   badge, button, placeholder…), CSS selector, page, number of copies, context, surrounding text and every location. No field is left empty
-  (*unknown* when no language could be named, *n/a* where a column doesn't apply) and no field contains a line break: several locations are
+  (*unknown* when no language could be named or only one model guessed it, *n/a* where a column doesn't apply; the detected language says
+  how it was found: *en (dictionary)*, *es (2/3 models)*). Text that Balanced assumed translated has its own rows (*Assumed translated*) and no field contains a line break: several locations are
   separated by ` | `, one per copy in both *context* and *all locations*. Selectors are full paths from the nearest id (`#root > …`). For
   text you marked as untranslated, *reason* keeps the models' own reading too (*Marked untranslated by you; models: …*). Text alone in a table
   cell has the rest of its row as surrounding text, and its context names the column (*Table › column “Status”*).
-- **Report**: the same as a standalone HTML page to share, in sections: **Findings** (untranslated and broken text), **Needs review**
-  (unclear text, models that disagree, and warnings hidden by *Confirmed warnings only*), **Format and wording hints**, and last, collapsed,
-  **Skipped** with a count per reason (names, codes, numbers with units, your ignore list…). The header counts them apart:
-  *2 findings · 3 to review · 98 skipped*. The same place is listed once. Each finding has a picture (*On the page*): cropped from a screenshot of
-  the page and boxed in its colour (red for untranslated, orange for unclear), with the rows around it for context. The page is scrolled to
-  each finding in turn and put back where it was; Chrome allows two screenshots a second, so pictures are taken for the first 40 findings.
-  A finding that isn't visible (hidden, or in a closed menu or tab) says so instead. No pictures for PDFs or for skipped rows.
+- **Report**: a standalone HTML page to share (one file, opens offline, no network). **Report** first opens a short list of what to include:
+  **Findings**, **Needs review**, **Format hints** and **Skipped** (all on by default; your choice is remembered). Only the sections you
+  pick are in the report, and it says which ones were left out. Wording hints are never part of the report; they stay in the popup list.
+  A status line and a tile per section link to the sections. Each finding, review item and format hint is a card: the text on the page, a
+  picture (cropped from a screenshot of the page and boxed in its colour, click to enlarge), and *Where to fix it*: one row per place with its
+  element type, an *Item N* badge for the repeated list entry it sits in, the text around it, and the CSS selector with the part all
+  selectors share in grey and the part that differs in bold, plus a Copy button (always the full selector). Chips filter a section by
+  reason; *Copy fix list* copies a plain-text checklist of the included findings, review items and hints with their selectors; each card has
+  a link (`#hint-3`). **Skipped** (names, codes, numbers with units, your ignore list…) is collapsed, with a count per reason. The same place
+  is listed once. Pictures are taken only for the included cards, for the first 40 (Chrome allows two screenshots a second; the page is
+  scrolled to each in turn and put back); a card whose text isn't visible says so instead. No pictures for PDFs or for skipped rows. The
+  page prints with everything expanded. The scan time is shown in local time with its offset from UTC.
   Before exporting, the page is brought up to date: text that changed since the check (an app that swapped in its translations later) is
   checked again, and the text around every row is read again in the same moment, so the text, its context and the pictures match.
 - **Ignore & marked lists** (Settings): export and import as JSON, including learned rules and marked texts, to share them with your team.
@@ -120,10 +142,11 @@ listed at all; text read as another language (English, German…) stays a findin
 | Group | Setting | What it does |
 |---|---|---|
 | Strictness | **Relaxed** | Assumes unclear text is translated. Fewest warnings. |
-| | **Balanced** (default) | Assumes very short unclear text (one or two short words) is translated when the rest of the page clearly is. Longer unclear text is always listed. |
+| | **Balanced** (default) | Assumes very short unclear text (one or two short words) is translated when the rest of the page clearly is. Longer unclear text is always listed, and so is text with an English-only word in it. What was assumed is listed under **Ignored** (and in the CSV) as *Assumed translated*. |
 | | **Strict** | Lists everything unclear. |
 | Detection | **Double-check with CLD3 + franc** | Two more language models review every warning. |
 | | **Confirmed warnings only** | Shows only warnings that at least two models back. The others are hidden from the lists, counted in an *N unconfirmed hidden* chip and listed under **Ignored** with their reason. |
+| | **Interface only** | Leaves app data out of the score: chat messages, AI answers, rich text and long text in table cells and card bodies. It is listed under **Ignored** as *App data* and counted in its own chip. Off by default; app data never counts toward *Wrong target?* either way. |
 | | **Accept related languages** | Treats close relatives (Spanish/Portuguese, Danish/Norwegian) as the target. |
 | On the page | **Placeholders & tooltips** | Also checks alt text, placeholders, titles and accessible labels. |
 | | **Card on underlined text** | Shows a card with the reason and decision buttons when pointing at underlined text on the page (on by default). |
@@ -132,7 +155,7 @@ listed at all; text read as another language (English, German…) stays a findin
 | | **Compare with source language** | Flags text identical to the page's English (`hreflang`) version. |
 | | **Format hints** | Checks number and price formats. Date and time formats are checked on every scan. |
 | This site | **Check site automatically** | Checks every page of the current site when it loads (asks for access to that one site). |
-| | **Ignore & marked lists** | The ignore list and the marked-untranslated list, for this site and for all sites, editable one per line. |
+| | **Ignore & marked lists** | The ignore list (all languages) and the marked-untranslated list, for this site and for all sites, editable one per line; below them, texts ignored in one language, grouped by language. |
 
 ## How detection works
 
@@ -160,7 +183,19 @@ listed at all; text read as another language (English, German…) stays a findin
 - **English wording is evidence.** Text whose words are all everyday English, including plurals, endings and compounds ("integrations",
   "roleplay"), counts as English; on an English page it counts as translated even when the models can't place two or three words.
   Words that English shares with the target language ("service", "menu", "impatient") are neutral. Word lists exist for French, German,
-  Spanish, Italian, Portuguese and Dutch.
+  Spanish, Italian, Portuguese, Dutch, Turkish, Malay and Indonesian. For Turkish, Malay and Indonesian the target's own words ship too, so a
+  correct short label ("Log masuk", "Aktif", "Dil") counts as translated even when the models can't place it. The Malay/Indonesian list is a
+  hand-written vocabulary in `scripts/data/ms-words.txt`: add a word there when a correct label is reported as untranslated.
+- **Plain English needs no model.** A short text whose words are all everyday English, with at least one that the target doesn't share
+  ("Employees", "Continue", "Reviewer", aria-label "breadcrumb"), is untranslated whatever the models guess. One word needs to be long on
+  French, German, Spanish, Italian, Portuguese or Dutch pages ("Continue" yes, "Account" no). Languages without a list ask tinyld whether
+  it prefers English for that word ("Rapport" stays Swedish). Text that is mostly English with a translated word in it ("Manage active
+  mitarbeiter, send new invitations…") is untranslated too.
+- **Correct labels the models misread.** A short German label two models call French or Dutch ("Projektmanagement", "Ontologie sperren"),
+  with no English word in it and that language nowhere else on the page, is listed for review, not reported as untranslated; when tinyld,
+  asked head to head, finds the target in every word ("Dokument hochladen") it is translated.
+- **Quoted data.** Text in quotes inside an interface string (a question someone typed) is left out of the judgement: "Eingabe
+  erforderlich: “what can you tell me…”" is German.
 - **Labels must fit the letters.** A language is not used as a label when the text has letters it lacks, or when a long word has none of
   the accents the language always uses ("Systeemconfiguratie" is not Czech).
 - **Short and shared words.** "active", "archive", "contact" or "menu" exist in several languages, so a single such word is at most
@@ -216,8 +251,9 @@ is listed as unclear (*Name or code?*). Text the models read as the page's langu
 ### Status values
 Status values ("Valid", "Completed", "In progress") come from the app's data and sit in badges, pills and table cells. A model can't place
 one short word, and the target language's word list may know it as a loanword (German lists have "valid"), so they used to be assumed
-translated. In a status slot (a badge or pill, `role="status"`, a table cell or definition value) a plain English status word on a page in
-another Latin-script language is **untranslated** (*English status value*). Words the target language spells the same way are left alone
+translated. In a status slot (a badge or pill, `role="status"`, a tab, a table cell or definition value) a plain English status word on a page in
+another Latin-script language is **untranslated** (*English status value*). Role values count as status values too ("Reviewer",
+"Contributor", "employee"), except the international "Admin", "Manager" and "Editor". Words the target language spells the same way are left alone
 ("Online", "Offline"; "Active" in French, "Error" in Spanish, "Open" in Dutch).
 
 ### Labels on tabs and buttons
@@ -227,7 +263,7 @@ product name: when two models read it as English and at least one of its words i
 name (*Name or title?*).
 
 ### Wording hints
-Some problems are in text that *is* in the target language. Two are found without any model and listed under **Format** (never in the score):
+Some problems are in text that *is* in the target language. Two are found without any model and listed under **Wording**, apart from date and number formats (never in the score):
 - **one label written two ways** on the same page: "Manuel de l'utilisateur" on the button and "Manuel utilisateur" in its tooltip (the same
   words in the same order, with different little words between them; capitals alone don't count);
 - **known word-for-word translations** of English business terms, with what is usually said instead: "points de douleur" (*pain points*),
@@ -252,8 +288,14 @@ format is checked on every scan and listed under **Format**:
 - dates written in different formats on the same page ("13/11/2026" next to "14.11.2026").
 
 ## Page's own language
-Many apps switch their interface language without updating `<html lang>`. With **Page's own language** selected, the page's own text
-decides as well: a page that declares English (or nothing) but whose longer text is mostly another language is checked in that language.
+Many apps switch their interface language without updating `<html lang>`. With **Page's own language** selected, the app's own setting
+comes first when `<html lang>` says English or nothing: a stored setting (`localStorage` keys such as `i18nextLng` or `i18n_language`, or a
+`lang`/`locale`/`i18next` cookie), the `lang` attribute of the app's root element (`#root`, `#app`, `#__next`, `body`), or the selected
+item of a language menu (a select, or a header button showing a code such as "🇩🇪 de"). Without one, the page's own text decides as well
+(only languages whose letters the text has are candidates, so plain-ASCII German labels are no longer read as Hungarian);
+when detection alone decides with under 70% of the text behind it, a chip says so and opens the language list. When the app is set to the
+target language and the page is still mostly English, the banner says the page looks **untranslated** instead of offering *Wrong target?*.
+Otherwise: a page that declares English (or nothing) but whose longer text is mostly another language is checked in that language.
 A page that declares another language keeps it, unless that language is essentially absent. With live
 updates on, switching the app's interface language re-checks the page in the new language by itself.
 
@@ -271,8 +313,14 @@ any highlights it left behind. Reloading the tab gives the cleanest start.
 
 ## Checking a site automatically
 Settings → *This site* → **Check … automatically** asks Chrome for access to that one site and then checks every page you open there, with
-live updates on. The choice is saved first and the background worker finishes the setup, so it also works if Chrome closes the popup while
-the permission prompt is open.
+live updates on, so pages opened inside the app without a reload are checked as their content changes. The permission is asked for as part
+of the click (before 2.0.9 the list was saved first, which used up the click: the browser refused the prompt and auto check never started).
+The choice is saved straight after, and the background worker finishes the setup, so it also works if Chrome closes the popup while the
+permission prompt is open.
+
+The line under the switch says whether auto check is on and when the page was last checked. If the automatic check fails, it says *Auto
+check couldn't check this page. Try Check page.*, and the full error is written to the page's console (`[Translation Check] Auto check
+couldn't check this page`).
 
 ## PDFs
 Open a PDF in Chrome and click the toolbar icon → **Check PDF**. The file is read with pdf.js and checked the same way as a page. Clicking a
@@ -295,6 +343,7 @@ Local `file://` PDFs need **Allow access to file URLs** on the extension's detai
 | `content.js` | Page script: collects text, masks codes and names, asks the worker, highlights and lists results. Built from `src/content.src.js`. |
 | `popup.html`, `panel.html`, `popup.js`, `popup.css` | Popup and side panel (same code; `panel.html` is generated). |
 | `learn.js` | Ignore-list learning, built from `src/learn.js`. |
+| `report.js` | The HTML report page, built from `src/report.js`. |
 | `pdfcheck.js`, `vendor/` | PDF reader (pdf.js, Apache-2.0). |
 | `src/` | Sources: `engine.js` (tinyld and rules), `verify.js` (CLD3/franc voting), `english.js` and `wordlists.js` (dictionaries), `names.js` and `namelists.js` (names), `context.js` (where text sits), `status.js` (status values and badges), `mask.js` (with the technical-term list), `rules.js`, `wording.js` (wording hints), `guard.js`, `scripts.js`, `alphabet.js`, `dates.js`. |
 | `scripts/` | `build.mjs` (esbuild bundle) and `wordlists.mjs` (generates `src/wordlists.js`). |
@@ -303,7 +352,7 @@ Local `file://` PDFs need **Allow access to file URLs** on the extension's detai
 ## Development
 ```sh
 npm install
-npm run build        # bundles background.js, content.js, learn.js, pdfcheck.js and generates panel.html
+npm run build        # bundles background.js, content.js, learn.js, report.js, pdfcheck.js and generates panel.html
 npm test             # builds, then runs every unit suite
 npm run wordlists    # regenerates src/wordlists.js (don't edit it by hand)
 CHROME=/path/to/chrome python test/e2e/run.py     # real-browser checks; see test/e2e/README.md for the other suites

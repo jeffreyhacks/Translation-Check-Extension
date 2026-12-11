@@ -60,7 +60,8 @@ function decide(sT, sO, other) {
 }
 
 // "English-only" interface words that are ordinary words of some other languages too: never English evidence on those pages.
-const ALSO = { nl: new Set(['help', 'start', 'reset']), de: new Set(['start']), da: new Set(['start']), sv: new Set(['start']), no: new Set(['start']) };
+const ALSO = { nl: new Set(['help', 'start', 'reset']), de: new Set(['start']), da: new Set(['start']), sv: new Set(['start']), no: new Set(['start']),
+  ms: new Set(['log']), id: new Set(['log']) }; // Malay "Log masuk" / "Log keluar" (sign in / out), "Log Audit" 
 function englishScore(words, lang) {
   const also = ALSO[lang];
   if (also) words = words.filter((w) => !also.has(w));
@@ -280,7 +281,8 @@ export function createEngine(cld = async () => null) {
       if (t.length < 30) continue;
       // equivalents added up first (a short Danish sentence reads as Norwegian 0.14 + Danish 0.11): confident, or clearly ahead of the next language
       const by = {};
-      for (const r of detectAll(t)) { if (NOISE.has(r.lang)) continue; const l = norm(r.lang), k = groupOf(l)[0]; by[k] = (by[k] || 0) + r.accuracy; member[l] = (member[l] || 0) + r.accuracy * t.length; }
+      // (a language whose letters the text doesn't have is not a candidate: plain-ASCII German labels are not Hungarian)
+      for (const r of detectAll(t)) { if (NOISE.has(r.lang) || implausible(t, norm(r.lang))) continue; const l = norm(r.lang), k = groupOf(l)[0]; by[k] = (by[k] || 0) + r.accuracy; member[l] = (member[l] || 0) + r.accuracy * t.length; }
       const [best, second] = Object.entries(by).sort((a, b) => b[1] - a[1]);
       if (!best || !(best[1] >= 0.5 || (best[1] >= 0.1 && best[1] >= 2 * (second ? second[1] : 0)))) continue;
       const g = best[0];

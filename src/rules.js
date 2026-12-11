@@ -27,7 +27,8 @@ export function detectBug(text) {
   const last = t.split('.').pop().toLowerCase();
   if (/^[A-Za-z][\w-]+(?::[A-Za-z][\w-]+)?(?:\.[A-Za-z][\w-]+){2,}$/.test(t) && !TLD.has(last) && !/^www\./i.test(t)) return 'Looks like a translation key';
   if (/^[a-z][\w-]+:[a-z][\w-]*(?:\.[a-z][\w-]+)+$/.test(t)) return 'Looks like a translation key';
-  if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(t)) return 'Looks like a translation key';
+  // UPPER_SNAKE_CASE ("PUSHES_UPDATES_TO", "CLAIMED_BY") is usually an enum or a data value from the app, not an i18n key: still worth fixing
+  if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(t)) return 'Raw value shown to users (an internal code, not text)';
   if (/^[a-z][a-z0-9]*(?:_[a-z0-9]+){2,}$/.test(t)) return 'Looks like a translation key';
   return null;
 }

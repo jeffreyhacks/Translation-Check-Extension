@@ -3,6 +3,8 @@
 // Dependencies (pdf.js, messaging) are injected so this runs in the popup AND in Node tests.
 import { mask, compileTerms } from './mask.js';
 import { detectBug } from './rules.js';
+import { matcher } from './learn.js';
+import { scoreOf } from './score.js';
 
 const MAX_PAGES = 300, MAX_BLOCKS = 6000;
 const clean = (s) => s.replace(/\s+/g, ' ').trim();
@@ -57,9 +59,11 @@ export async function analyzePdf({ pdfjs, data, params, send, onProgress = () =>
   const p = {
     lang: params.lang, mode: params.mode || 'balanced', related: params.related !== false, verify: params.verify !== false,
     bugs: params.bugs !== false, confirmedOnly: !!params.confirmedOnly, ignore: params.ignore || [],
+    marked: params.marked || [], learned: params.learned || [],
   };
   const doc = await pdfjs.getDocument({ data, isEvalSupported: false, useSystemFonts: false, verbosity: 0 }).promise;
-  const pages = Math.min(doc.numPages, MAX_PAGES);
+  const total = doc.numPages, pages = Math.min(total, MAX_PAGES);
+  let read = 0;
 
   // 1. extract paragraphs; identical blocks (running headers/footers) are judged once and remember every page
   const byText = new Map(), blocks = [];
@@ -76,6 +80,7 @@ export async function analyzePdf({ pdfjs, data, params, send, onProgress = () =>
       byText.set(key, b); blocks.push(b);
     }
     page.cleanup?.();
+    read = n;
   }
   let metaLang = '';
   try { metaLang = (((await doc.getMetadata()).info || {}).Language || '').toLowerCase().split(/[-_]/)[0]; } catch (e) { /* no metadata */ }
@@ -88,16 +93,30 @@ export async function analyzePdf({ pdfjs, data, params, send, onProgress = () =>
     lang = metaLang || (await send({ type: 'tc-dominant', texts: blocks.map((b) => b.text).filter((t) => t.length >= 30).sort((a, b) => b.length - a.length) }))?.lang;
     if (!lang) return { error: 'Couldn’t tell which language this PDF is in. Pick a language instead of “auto”.' };
   }
+  // what was ignored while checking in this language only (2.0.9), on top of what is ignored in every language
+  const byLang = params.ignoreLangs && typeof params.ignoreLangs === 'object' && Array.isArray(params.ignoreLangs[lang]) ? params.ignoreLangs[lang] : [];
+  p.ignore = [...p.ignore, ...byLang.filter((x) => typeof x === 'string')];
 
   // 3. mask untranslatables, spot broken strings
   onProgress({ stage: 'judge' });
-  const termRe = compileTerms(p.ignore);
+  // the same lists as on web pages (page slots don't exist in a PDF, so only term and shape rules can apply)
+  const termRe = compileTerms([...p.ignore, ...p.learned.filter((r) => r.type === 'term').map((r) => r.value)]);
+  const learnMatch = matcher(p.learned);
+  const nk = (t) => clean(t).toLowerCase();
+  const marked = new Set(p.marked.map(nk));
+  let learnedN = 0;
   const items = [];
   let ignoredN = 0;
   for (const b of blocks) {
+    const mine = marked.has(nk(b.text));
+    if (!mine && learnMatch(b.text)) { learnedN++; continue; }
     if (p.bugs) { const bug = detectBug(b.text); if (bug) { items.push({ ...b, j: '', len: b.text.length, base: { v: 'bug', reason: bug } }); continue; } }
     const m = mask(b.text, lang, termRe);
-    if (!usable(m.text)) { ignoredN++; continue; }
+    if (!usable(m.text)) {
+      if (mine) items.push({ ...b, j: '', len: b.text.length, base: { v: 'unsure' } });
+      else ignoredN++;
+      continue;
+    }
     items.push({ ...b, j: m.text, nameLike: m.nameLike, len: m.text.length });
   }
 
@@ -130,22 +149,28 @@ export async function analyzePdf({ pdfjs, data, params, send, onProgress = () =>
   for (const it of items) { if (it.base.v === 'ok') okC += it.len; else if (it.base.v === 'bad') badC += it.len; }
   const tendency = okC + badC ? okC / (okC + badC) : null;
   const assume = p.mode === 'relaxed' || (p.mode === 'balanced' && tendency !== null && tendency >= 0.6);
-  const stats = { ok: 0, bad: 0, unsure: 0, bug: 0, fmt: 0, okN: 0, badN: 0, unsureN: 0, bugN: 0, fmtN: 0, assumedN: 0, ignoredN };
+  const stats = { ok: 0, bad: 0, unsure: 0, bug: 0, fmt: 0, word: 0, okN: 0, badN: 0, unsureN: 0, bugN: 0, fmtN: 0, wordN: 0, assumedN: 0, ignoredN, learnedN };
   const issues = [];
   let id = 0;
   for (const it of items) {
     let v = it.base;
     if (v.v === 'unsure' && assume) { v = { v: 'ok', assumed: true }; stats.assumedN++; }
+    // text you marked as untranslated is listed as such whatever the models say; their reading is kept next to your mark
+    const mine = v.v !== 'bug' && marked.has(nk(it.text));
+    if (mine) {
+      if (v.assumed) stats.assumedN--;
+      v = { ...v, v: 'bad', marked: true, reason: 'Marked untranslated by you', modelReason: v.reason || (v.assumed ? 'Unclear; assumed translated' : v.v === 'ok' ? 'Read as the target language' : 'Too short or ambiguous to judge') };
+    }
     stats[v.v] += it.len; stats[v.v + 'N']++;
     if (v.v === 'ok') continue;
     issues.push({ id: ++id, verdict: v.v, kind: 'pdf', page: it.pages[0], pages: it.pages, text: it.text.slice(0, 300), len: it.len || it.text.length,
-      detected: v.detected, reason: v.reason, votes: v.votes, confirmed: !!v.confirmed });
+      detected: v.detected, reason: v.reason, votes: v.votes, confirmed: !!v.confirmed, marked: !!v.marked, modelReason: v.modelReason });
   }
   const order = { bug: 0, bad: 1, unsure: 2 };
   issues.sort((a, b) => order[a.verdict] - order[b.verdict] || b.len - a.len);
-  const judged = stats.ok + stats.bad;
   return {
-    kind: 'pdf', lang, requested: p.lang, mode: p.mode, pageLang: metaLang, stats, score: judged ? (stats.bad && stats.ok / judged >= 0.995 ? 99 : Math.round((stats.ok / judged) * 100)) : null, // 100% only with nothing untranslated
-    issues: issues.slice(0, 300), allIssues: issues, truncated: Math.max(0, issues.length - 300), source: { status: 'pdf', pages }, models, live: false,
+    kind: 'pdf', lang, requested: p.lang, mode: p.mode, pageLang: metaLang, stats, score: scoreOf(stats), // from the counts, like web pages (2.0.9)
+    issues: issues.slice(0, 300), allIssues: issues, truncated: Math.max(0, issues.length - 300), source: { status: 'pdf', pages: read }, models, live: false,
+    partial: read < total ? `Only the first ${read} of ${total} pages were checked` : undefined,
   };
 }

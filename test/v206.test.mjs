@@ -26,7 +26,8 @@ const SHOP = page(`
   const r = await scan(h);
   const add = r.issues.filter((i) => i.text === 'Add to cart');
   t('grouping: three copies of "Add to cart" are one item', add.length === 1 && add[0].count === 3 && add[0].occ.length === 3, JSON.stringify(r.issues.map((i) => [i.text, i.count])));
-  t('grouping: the score still counts every copy (3 untranslated occurrences + 1 placeholder)', r.stats.badN === 4, JSON.stringify(r.stats));
+  // (2.0.9: the nav's English aria-label "Main menu" is found too: 3 copies + 1 placeholder + 1 accessible label)
+  t('grouping: the score still counts every copy (3 untranslated occurrences + 1 placeholder + the nav label)', r.stats.badN === 5, JSON.stringify(r.stats));
   t('grouping: every copy keeps its own id for jumping to it', new Set(add[0].occ.map((o) => o.id)).size === 3);
   const focusAll = await Promise.all(add[0].occ.map((o) => h.call({ type: 'focus', id: o.id })));
   t('grouping: each copy can be focused', focusAll.every((x) => x.ok));

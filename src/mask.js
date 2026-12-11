@@ -4,15 +4,16 @@ import { EN_FN } from './lexicon.js';
 import { dateRe } from './dates.js';
 
 export const UNITS = 'ms|secs?|s|mins?|m|hrs?|h|d|w|y|b|kb|mb|gb|tb|kib|mib|gib|k|km|cm|mm|kg|g|mg|ml|l|fps|hz|khz|mhz|ghz|px|pt|em|rem|x|dpi|bpm|rpm|mbps|kbps|gbps|kw|kwh|mah|mp|v|°c|°f|°|%';
+// Page text has no length limit: every pattern here must stay quick on a long string without spaces (hence the {0,30} and lookbehinds).
 const PATTERNS = [
-  /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi,                       // URLs
+  /\b[a-z][a-z0-9+.-]{0,30}:\/\/\S+/gi,                  // URLs
   /\bwww\.\S+/gi,
-  /\S+@\S+\.\S+/g,                                       // emails
+  /(?<!\S)\S[^\s@]*@\S+\.\S+/g,                          // emails
   /\bv\d[\w.+-]*/gi,                                     // v2, v1.2.3-beta
   /\d{1,2}:\d{2}(?::\d{2})?(?:\s?[ap]\.?m\.?)?/gi,       // 2:30, 10:30 pm, 1:02:03
   /\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}/g,                    // 2026-11-12, 12/11/2026
-  /[$€£¥₹₩₽₺₦]\s?\d[\d.,]*|\d[\d.,]*\s?[$€£¥₹₩₽₺₦]/g,    // currency
-  new RegExp(`\\d[\\d.,]*\\s?(?:${UNITS})(?![\\p{L}])`, 'giu'), // 154m 32s, 5 GB, 30 fps, 50%
+  /[$€£¥₹₩₽₺₦]\s?\d[\d.,]*|\d[\d.,]{0,30}\s?[$€£¥₹₩₽₺₦]/g, // currency
+  new RegExp(`\\d[\\d.,]{0,30}\\s?(?:${UNITS})(?![\\p{L}])`, 'giu'), // 154m 32s, 5 GB, 30 fps, 50%
 ];
 // International terms used untranslated inside sentences in almost every language.
 const INTL = new Set('admin dashboard playground feedback trainee trainees coach coaching onboarding workflow chatbot bot ai api app apps cloud server software hardware online offline login logout newsletter podcast webinar workshop meeting deadline download upload link links chat blog smartphone laptop tool tools team'.split(' '));
@@ -67,7 +68,7 @@ export function mask(input, lang, termRe) {
   }
   const kept = [];
   for (const raw of toks) {
-    const core = raw.replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, '');
+    const core = raw.replace(/^[^\p{L}\p{M}\p{N}]+|(?<![^\p{L}\p{M}\p{N}])[^\p{L}\p{M}\p{N}]+$/gu, '');
     if (!core) continue;
     if (/\d/.test(core)) continue;                          // gpt-6-luna, 4K, mp3, v2, B2B
     if (isLangName(core)) continue;                         // Turkish, German, Deutsch, Türkçe

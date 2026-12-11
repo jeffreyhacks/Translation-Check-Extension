@@ -9,7 +9,7 @@ class Q(http.server.SimpleHTTPRequestHandler):
 socketserver.ThreadingTCPServer.allow_reuse_address = True; socketserver.ThreadingTCPServer.daemon_threads = True
 threading.Thread(target=socketserver.ThreadingTCPServer(('127.0.0.1', 8799), Q).serve_forever, daemon=True).start()
 EXT = tempfile.mkdtemp(prefix='tc-ext-')
-for f in ['manifest.json', 'content.js', 'background.js', 'pdfcheck.js', 'popup.html', 'panel.html', 'popup.css', 'popup.js', 'learn.js']: shutil.copy(ROOT/f, EXT)
+for f in ['manifest.json', 'content.js', 'background.js', 'pdfcheck.js', 'popup.html', 'panel.html', 'popup.css', 'popup.js', 'learn.js', 'report.js']: shutil.copy(ROOT/f, EXT)
 shutil.copytree(ROOT/'icons', pathlib.Path(EXT)/'icons'); shutil.copytree(ROOT/'vendor', pathlib.Path(EXT)/'vendor')
 m = json.load(open(pathlib.Path(EXT)/'manifest.json')); m['host_permissions'] = ['http://127.0.0.1/*']; json.dump(m, open(pathlib.Path(EXT)/'manifest.json', 'w'))
 B = 'http://127.0.0.1:8799'; URL = B + '/v206.html'
@@ -79,13 +79,14 @@ with sync_playwright() as p:
     note = pop.inner_text('#learnText') if pop.is_visible('#learnNote') else ''
     t('learn: the third Ignore in the same slot learns a rule and says so', 'span.pname' in note, note)
     after = ' '.join(rows(pop)); sn = snippets(pop)
-    t('learn: the fourth product name (never ignored by hand) is skipped automatically', 'Red scarf' not in sn, sn)
+    # README "A learned rule never decides on its own": a rule only sets aside text the models could not place. "Red scarf" reads as English, so it stays a finding.
+    t('learn: a learned rule never hides text read as English (the fourth product name stays flagged)', 'Red scarf' in sn, sn)
     chips = pop.eval_on_selector_all('#chips .chip', 'els => els.map(e => e.textContent.trim())')
-    t('learn: an "auto-ignored" chip counts it', any('auto-ignored' in c for c in chips), chips)
+    t('learn: no "auto-ignored" chip when the rule set nothing aside', not any('auto-ignored' in c for c in chips), chips)
     t('learn: other English text is still flagged', 'Add to cart' in after and 'Organic cotton' in after, after)
     pop.screenshot(path=str(SHOTS/'v206-learned.png'))
     pop.click('#learnUndo'); time.sleep(0.5); wait_idle(pop)
-    t('learn: Undo brings the skipped name back', 'Red scarf' in snippets(pop), snippets(pop))
+    t('learn: after Undo the name is still listed', 'Red scarf' in snippets(pop), snippets(pop))
 
     # ---- export: CSV has the new columns and all three locations
     with pop.expect_download() as dl: pop.click('#expCsv')
@@ -195,7 +196,7 @@ with sync_playwright() as p:
     # ---- German dashboard: every copy of a project title is listed (cards and both tables), titles in the same column judged together
     D = B + '/de-dashboard.html'
     pg.goto(D); pg.bring_to_front()
-    pop.evaluate("u => { window.__T = u; }", D); set_lang(pop, 'de'); pop.click('#tabUnsure'); pop.click('#scan'); time.sleep(1); wait_idle(pop)
+    pop.evaluate("u => { window.__T = u; }", D); set_lang(pop, 'de'); pop.click('#scan'); time.sleep(1); wait_idle(pop)
     pop.click('#tabUnsure'); time.sleep(0.2); un = rows(pop)
     sk = next((r for r in un if r.startswith('Skill Scout')), '')
     t('de dashboard: all three "Skill Scout" copies are one listed item (×3)', '×3' in sk, un)

@@ -1,6 +1,6 @@
-// 2.0.7: OK never makes text "translated" (the score stays honest), OK on text you marked goes back to Unclear, and the card on underlined
-// text is a setting.
-import { loadNew, sleep } from './harness.mjs';
+// 2.0.7: OK never makes text "translated", OK on text you marked goes back to Unclear, and the card on underlined text is a setting.
+// 2.0.9 changed one rule here, as asked: untranslated text you Ignore leaves the score (shown as the grey slice of the ring); OK still changes nothing.
+import { loadNew, sleep, userClick } from './harness.mjs';
 import fs from 'fs';
 
 let pass = 0, fail = 0;
@@ -15,7 +15,7 @@ const base = await scanWith();
   const r = await scanWith({ ignore: ['Customer Support Hub', 'Inventory Management'] });
   t('OK on untranslated text: it leaves the Untranslated list', r.stats.badN === base.stats.badN - 2 && !r.issues.some((i) => i.text === 'Customer Support Hub'), JSON.stringify(r.stats));
   t('OK on untranslated text: the Translated count does not go up', r.stats.okN === base.stats.okN, `${base.stats.okN} -> ${r.stats.okN}`);
-  t('OK on untranslated text: the percentage stays the same (it is still English)', r.score === base.score, `${base.score} -> ${r.score}`);
+  t('Ignore on untranslated text (2.0.9): it leaves the score, so the percentage goes up', r.score > base.score && r.stats.acceptedN === 2, `${base.score} -> ${r.score}`);
   t('OK on untranslated text: it is counted as ignored instead', r.stats.skipN === base.stats.skipN + 2 && r.stats.scannedN === base.stats.scannedN);
 }
 {
@@ -31,7 +31,7 @@ const base = await scanWith();
   await h.call({ ...opts, ignore: ['Customer Support Hub'] });
   const ex = await h.call({ type: 'export' });
   const row = ex.issues.find((i) => i.text === 'Customer Support Hub');
-  t('export: OK\'d text is Ignored with the models\' reading', row?.verdict === 'skip' && /^Ignored by you \(the models read it as not translated: Looks like English text\)/.test(row.reason), JSON.stringify(row && row.reason));
+  t('export: OK\'d text is Ignored with the models\' reading', row?.verdict === 'skip' && /^Ignored by you \(the models read it as untranslated: Looks like English text\)/.test(row.reason), JSON.stringify(row && row.reason));
 }
 
 // the card: OK on text you marked undoes the mark (back to Unclear, orange underline); the setting switches the card off
@@ -55,11 +55,11 @@ const point = async (h, text) => {
   const btns = c ? [...c.shadowRoot.querySelectorAll('button')] : [];
   t('card on marked text: Unmark, Ignore and OK', btns.map((b) => b.textContent).join() === 'Unmark,Ignore,OK', btns.map((b) => b.textContent).join());
   const before = (await h.call({ type: 'status' })).result;
-  btns.find((b) => b.textContent === 'OK').click(); await sleep(400);
+  userClick(h.w, btns.find((b) => b.textContent === 'OK')); await sleep(400);
   const same = (await h.call({ type: 'status' })).result;
   t('card: OK only closes the card (same tab, same counts, nothing saved)', !card(h.w.document) && JSON.stringify(same.stats) === JSON.stringify(before.stats) && same.issues.find((i) => i.text === 'Smart Service Analytics')?.marked && !store.ignore, JSON.stringify(same.stats));
   const c2 = await point(h, 'Smart Service Analytics');
-  [...c2.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'Unmark').click(); await sleep(400);
+  userClick(h.w, [...c2.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'Unmark')); await sleep(400);
   const st = (await h.call({ type: 'status' })).result;
   const it = st.issues.find((i) => i.text === 'Smart Service Analytics');
   t('card on marked text: Unmark moves it back to Unclear', it?.verdict === 'unsure' && !it.marked, JSON.stringify(it));
@@ -78,7 +78,7 @@ const point = async (h, text) => {
   const hl = () => Object.fromEntries([...h.w.CSS.highlights._m.entries()].map(([k, v]) => [k.replace(/^tc2-\w+-/, ''), [...v.s].map((rg) => rg.startContainer.textContent || rg.startContainer.nodeValue)]));
   for (const [word, tab] of [['Customer Support Hub', 'bad'], ['Skill Scout', 'unsure']]) {
     const c = await point(h, word);
-    [...c.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'OK').click(); await sleep(400);
+    userClick(h.w, [...c.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'OK')); await sleep(400);
     const r = (await h.call({ type: 'status' })).result;
     t(`OK on "${word}": the card closes`, !card(h.w.document));
     t(`OK on "${word}": it stays in its tab (${tab}) and keeps its underline`, r.issues.find((i) => i.text === word)?.verdict === tab && (hl()[tab] || []).some((x) => x && x.includes(word)), JSON.stringify(hl()[tab]));
@@ -86,11 +86,11 @@ const point = async (h, text) => {
   }
   // Ignore is the separate, labelled action; Restore brings it back
   const c = await point(h, 'Customer Support Hub');
-  [...c.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'Ignore').click(); await sleep(400);
+  userClick(h.w, [...c.shadowRoot.querySelectorAll('button')].find((b) => b.textContent === 'Ignore')); await sleep(400);
   const r1 = (await h.call({ type: 'status' })).result;
   const ig = (r1.ignored || []).find((i) => i.text === 'Customer Support Hub');
   t('Ignore: the text moves to the Ignored tab, first, marked as yours, with the tab it came from', ig && ig.byUser && ig.was === 'bad' && r1.ignored[0].byUser && !r1.issues.some((i) => i.text === 'Customer Support Hub'), JSON.stringify(ig));
-  t('Ignore: the percentage stays the same', r1.score === r0.score, `${r0.score} -> ${r1.score}`);
+  t('Ignore (2.0.9): the text leaves the score, so the percentage goes up, and it is counted for the grey slice', r1.score > r0.score && r1.stats.acceptedN === (r0.stats.acceptedN || 0) + 1, `${r0.score} -> ${r1.score}`);
   const r2 = await h.call({ ...opts, ignore: [] }); // what Restore does: the text is off the ignore list, then the page is checked again
   t('Restore: back in Untranslated, with the same counts as before', r2.issues.find((i) => i.text === 'Customer Support Hub')?.verdict === 'bad' && JSON.stringify(r2.stats) === JSON.stringify(r0.stats));
 }
@@ -104,13 +104,13 @@ const point = async (h, text) => {
   t('setting switched off again: the open card closes and no new one appears', !card(h.w.document) && !(await point(h, 'Hire Flow')));
 }
 
-// Bug: 99% with 0 untranslated. OK'd English still counts (above); the result now says how much, so the panel can show why.
+// Untranslated text you ignored is counted in stats.acceptedN, so the panel can show it (the grey slice of the ring) although it is out of the score.
 {
   const r = await scanWith({ ignore: ['Customer Support Hub', 'Inventory Management'] });
   t('accepted untranslated: counted in stats.acceptedN', r.stats.acceptedN === 2 && !base.stats.acceptedN, JSON.stringify({ base: base.stats.acceptedN, r: r.stats.acceptedN }));
   const all = r.issues.filter((i) => i.verdict === 'bad').map((i) => i.text);
   const z = await scanWith({ ignore: ['Customer Support Hub', 'Inventory Management', ...all] });
-  t('accepted untranslated: 0 untranslated left, yet the score is below 100% and the panel can say why', z.stats.badN === 0 && z.score < 100 && z.stats.acceptedN > 0, JSON.stringify({ score: z.score, badN: z.stats.badN, acceptedN: z.stats.acceptedN }));
+  t('ignored untranslated (2.0.9): with all of it ignored, nothing untranslated is left in the score, and the panel still knows how much was ignored', z.stats.badN === 0 && z.score > base.score && z.score >= 99 && z.stats.acceptedN > 0, JSON.stringify({ score: z.score, badN: z.stats.badN, acceptedN: z.stats.acceptedN }));
 }
 {
   // a tiny bit of English on a long German page rounds to 100%: it must show 99%, since something is still not translated
@@ -152,5 +152,73 @@ const point = async (h, text) => {
   t('snapshot: done answers', (await h.call({ type: 'tc-snap-done' })).ok === true);
 }
 
+// a page with more text items than one check reads is reported as partly checked
+{
+  const scan = (n) => loadNew('<html lang="de"><body>' + '<p>Speichern</p>'.repeat(n) + '</body></html>', { url: 'https://example.de/long' }).call({ type: 'scan', lang: 'de', source: false, live: false });
+  const cut = await scan(6001), whole = await scan(20);
+  t('limit: a page over 6,000 text items says it was only partly checked', cut.partial === 'Only the first 6,000 text items on this page were checked', JSON.stringify(cut.partial || cut.error));
+  t('limit: a small page is a full check', !whole.partial);
+}
+// live updates never take focus from someone using the page, and a tooltip already read is not opened again
+{
+  const h = loadNew('<html lang="de"><body><input id="q"><div id="box"><span><button data-state="closed">?</button></span></div></body></html>', { url: 'https://example.de/tips' });
+  const d = h.w.document, focused = [];
+  const wire = (b, text) => {
+    b.addEventListener('focus', () => { focused.push(text); const tip = d.createElement('div'); tip.setAttribute('role', 'tooltip'); tip.id = 'tip-' + text.length; tip.textContent = text; d.body.append(tip); b.setAttribute('aria-describedby', tip.id); });
+    b.addEventListener('blur', () => { d.getElementById(b.getAttribute('aria-describedby'))?.remove(); b.removeAttribute('aria-describedby'); });
+  };
+  const first = 'Save your changes before leaving', second = 'Delete this project and every file in it';
+  wire(d.querySelector('button'), first);
+  const tipsIn = async () => (await h.call({ type: 'export' })).issues.filter((x) => x.attr === 'tooltip').map((x) => x.text);
+  await h.call({ type: 'scan', lang: 'de', attrs: true, unsure: true, source: false, live: true });
+  t('tooltips: read during the check', focused.length === 1 && (await tipsIn()).includes(first), JSON.stringify([focused, await tipsIn()]));
+  d.querySelector('#q').focus();
+  const wrap = d.createElement('div'); wrap.innerHTML = '<button data-state="closed">!</button>'; wire(wrap.firstChild, second);
+  d.querySelector('#box').append(d.querySelector('#box span'), wrap); // the old button is rendered again, and a new one appears
+  await sleep(1500);
+  t('tooltips: typing is not interrupted by a live update', d.activeElement.id === 'q' && focused.length === 1, JSON.stringify([d.activeElement.id, focused]));
+  t('tooltips: one already read stays listed without being opened again', (await tipsIn()).includes(first), JSON.stringify(await tipsIn()));
+  d.querySelector('#q').blur();
+  d.querySelector('#box').append(wrap);
+  await sleep(1500);
+  t('tooltips: a new one is read once nothing has focus', focused.join() === [first, second].join() && (await tipsIn()).includes(second), JSON.stringify([focused, await tipsIn()]));
+  await h.call({ type: 'clear' });
+}
+// a check that is overtaken by a newer one never writes into the newer one's results
+{
+  let held = false;
+  const h = loadNew('<html lang="de"><body><p>Save your changes before leaving the page</p><input placeholder="Search all of your projects here"><div id="box"></div></body></html>', { url: 'https://example.de/race', extra: (w) => {
+    const real = w.chrome.runtime.sendMessage;
+    w.chrome.runtime.sendMessage = (m) => { if (m.type === 'tc-pagelang' && !held) { held = true; return sleep(400).then(() => real(m)); } return real(m); };
+  } });
+  const slow = h.call({ type: 'scan', lang: 'auto', attrs: true, source: false, live: true });
+  await sleep(50);
+  const fast = h.call({ type: 'scan', lang: 'de', attrs: false, source: false, live: true });
+  const [a, b] = await Promise.all([slow, fast]);
+  await sleep(100);
+  h.w.document.querySelector('#box').innerHTML = '<p>Delete this project and every file in it</p>';
+  await sleep(1500);
+  const kinds = (await h.call({ type: 'export' })).issues.map((x) => x.kind);
+  t('race: the overtaken check says it was replaced', /newer check/.test(a.error || '') && !b.error, JSON.stringify([a.error, b.error]));
+  t('race: a later live update still reflects only the newer check', kinds.length === 2 && kinds.every((k) => k === 'text'), JSON.stringify(kinds));
+  await h.call({ type: 'clear' });
+}
+// shadow roots that left the page are let go (no longer watched), and watched again if they come back
+{
+  const h = loadNew('<html lang="de"><body><div id="box"><div id="host"></div></div></body></html>', { url: 'https://example.de/shadow', extra: (w) => {
+    w.document.querySelector('#host').attachShadow({ mode: 'open' }).innerHTML = '<p>Save your changes before leaving the page</p>';
+  } });
+  const d = h.w.document, host = d.querySelector('#host'), box = d.querySelector('#box');
+  await h.call({ type: 'scan', lang: 'de', source: false, live: true });
+  host.remove(); await sleep(1500);
+  const sent = h.bgCalls.results;
+  host.shadowRoot.querySelector('p').textContent = 'Delete this project and every file in it'; await sleep(1500);
+  t('memory: a removed shadow root is no longer watched', h.bgCalls.results === sent, `${sent} -> ${h.bgCalls.results}`);
+  box.append(host); await sleep(1500);
+  host.shadowRoot.querySelector('p').textContent = 'Invite your colleagues to this training session'; await sleep(1500);
+  const texts = (await h.call({ type: 'export' })).issues.map((x) => x.text);
+  t('memory: a shadow root that comes back is watched again', texts.includes('Invite your colleagues to this training session'), JSON.stringify(texts));
+  await h.call({ type: 'clear' });
+}
 console.log(`\n2.0.7: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
