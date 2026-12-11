@@ -1,5 +1,28 @@
 # Notes for Claude
 
+## Skills and plugins to use on every task in this project
+These three are standing tools for this project, not optional extras. Use them on every task where they apply, without waiting to be asked.
+
+### Graphify (skill `graphify`): find code through the graph, don't re-read the repo
+- The knowledge graph of this codebase is in `graphify-out/`. **Start every task with a graphify query** (query, path, explain) to find which files and functions the change touches.
+- Then open only those files (and only the parts you need). Don't list, grep or read the whole repo to "get oriented", and don't re-read files you already read earlier in the same session unless they changed.
+- Skip `node_modules/`, `vendor/`, `firefox-build/`, `test-results/`, `playwright-report/` and the built root files (`content.js`, `background.js`, `pdfcheck.js`, `report.js`, `panel.html`): the source of truth is `src/`.
+- After changing code, update the graph incrementally (not a full rebuild) so the next task starts from a current graph. Rebuild fully only if `graphify-out/` is missing or clearly out of date.
+
+### Unslop (plugin `unslop`, skill `unslop:unslop`): every UI change
+- Any change to what the user sees (popup, side panel, PDF/translation report, options, badges, copy on screen) goes through the unslop skill before it's called done: no AI-looking tells (gradients, glows, emoji labels, uneven spacing, generic copy).
+- Keep the extension's existing look consistent across screens rather than restyling each one separately.
+
+### Ponytail (plugin `ponytail`): smallest change that fully solves the task
+- Load `ponytail:ponytail` (level: full) at the start of every coding task: writing, fixing, refactoring, choosing dependencies. Make the smallest change that fully solves it, touch only the files it needs, and keep the reply short enough to understand in one read.
+- Before calling a change done, run `ponytail:ponytail-review` on it (alongside the Playwright check below, not instead of it).
+- Anything deliberately deferred gets a `shortcut:` comment so `ponytail:ponytail-debt` can list it later.
+- `ponytail:ponytail-audit` is for whole-repo audits, only when the user asks for one.
+
+### Don't redo work that's already done
+- While iterating on a fix, run only the tests that cover the change (e.g. `npx playwright test <file>`), not the full suites after every edit.
+- Run the full `npm test` + `npm run e2e` once at the end, as the Playwright section below requires. That final check still always happens.
+
 ## Versioning
 - The release line is **2.0.x**: 2.0.0, 2.0.1 and 2.0.2 are tagged, 2.0.3, 2.0.4, 2.0.5, 2.0.6, 2.0.7 and 2.0.8 are merged, and the current release is **2.0.9** (branch `update-v2.0.9`). Never use 2.1.x: `update-v2.1.5` is the name of a code branch, not a version.
 - **Don't bump the version on your own.** New fixes go into the current release (2.0.9, branch `update-v2.0.9`), even after it has been merged: commit them on `update-v2.0.9` (if it was already merged, update that branch from `main` first). Start the next version (2.0.10) only when the user asks for a new release.
