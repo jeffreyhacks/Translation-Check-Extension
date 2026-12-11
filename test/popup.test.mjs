@@ -31,7 +31,7 @@ async function boot(file = 'popup.html', tabUrl = 'https://shop.example.com/x', 
     i18n: { getUILanguage: () => 'en-US' },
     storage: { local: { get: async () => store, set: async (o) => Object.assign(store, o) }, onChanged: { addListener: (f) => (storageL = f) } },
     tabs: { query: async () => [{ id: o.current || 5, url: tabUrl }], update: async (id, o) => updates.push([id, o]),
-      sendMessage: async (id, m) => { sent.push(m); if (m.type === 'scan' && o.gate) await o.gate; const R = o.result || RESULT; return m.type === 'scan' ? R : m.type === 'status' ? { result: null } : m.type === 'export' ? (o.export || { url: tabUrl, title: 'Shop', lang: 'es', generated: 'now', issues: R.issues.map((i) => ({ ...i, selector: 'main > p:nth-of-type(2)' })) }) : m.type === 'tc-snap' ? (o.snap ? o.snap(m) : { ok: false, why: 'hidden' }) : { ok: true }; },
+      sendMessage: async (id, m) => { sent.push(m); if (m.type === 'scan' && o.gate) await o.gate; const R = o.result || RESULT; return m.type === 'scan' ? R : m.type === 'status' ? (o.status || { result: null }) : m.type === 'export' ? (o.export || { url: tabUrl, title: 'Shop', lang: 'es', generated: 'now', issues: R.issues.map((i) => ({ ...i, selector: 'main > p:nth-of-type(2)' })) }) : m.type === 'tc-snap' ? (o.snap ? o.snap(m) : { ok: false, why: 'hidden' }) : { ok: true }; },
       get: async (id) => ({ id, windowId: 9, url: tabUrl, active: !o.away }), captureVisibleTab: async (win, opt) => { shots.push([win, opt]); if (o.leaveDuringShot) o.away = true; if (o.shotFails) throw new Error('Either the \'<all_urls>\' or \'activeTab\' permission is required.'); return 'data:image/png;base64,AAAA'; },
       onActivated: { addListener: (f) => (o.activate = f) }, onUpdated: { addListener: (f) => (o.updated = f) } },
     scripting: { executeScript: async () => {}, registerContentScripts: async (a) => reg.push(...a), unregisterContentScripts: async () => {} },
@@ -125,8 +125,8 @@ const chipsText = (p) => [...p.d.querySelectorAll('#chips .chip')].map((c) => c.
   p.$('#tabBad').click();
   t('popup: Ignore button only on short strings', p.d.querySelectorAll('#list .ignore-btn').length === 1);
   p.$('#list .ignore-btn').click(); await sleep(80);
-  t('popup: Ignore saves to this site\'s list and re-checks', JSON.stringify(p.store.ignore.sites['shop.example.com']) === '["Add to cart"]' && p.$('#ignoreSite').value === 'Add to cart' && p.sent.filter((m) => m.type === 'scan').length === 2);
-  t('popup: re-check sends the ignore list', p.sent.filter((m) => m.type === 'scan').pop().ignore.includes('Add to cart'));
+  t('popup: Ignore saves to this site\'s list for the checked language and re-checks', JSON.stringify(p.store.ignore.langs.es.sites['shop.example.com']) === '["Add to cart"]' && p.$('#ignoreSite').value === '' && /Add to cart \(this site\)/.test(p.$('#ignoreLangList').textContent) && p.sent.filter((m) => m.type === 'scan').length === 2, JSON.stringify(p.store.ignore));
+  t('popup: re-check sends the ignore list for that language', p.sent.filter((m) => m.type === 'scan').pop().ignoreLangs.es.includes('Add to cart'));
   p.$('#expCsv').click(); await sleep(50);
   const blob = p.downloads.find((d) => d instanceof p.w.Blob);
   const csv = blob && await readBlob(p.w, blob);
@@ -188,7 +188,7 @@ const chipsText = (p) => [...p.d.querySelectorAll('#chips .chip')].map((c) => c.
   t('ignore: the Unclear tab lists its text with an Ignore button', /Lorem ipsum/.test(p.$('#list').textContent) && !!p.$('#list .ignore-btn'));
   p.$('#list .ignore-btn').click(); await sleep(90);
   t('ignore: after Ignore on the Unclear tab you stay on the Unclear tab', p.$('#tabUnsure').getAttribute('aria-selected') === 'true' && p.$('#tabBad').getAttribute('aria-selected') === 'false', p.$('#tabUnsure').getAttribute('aria-selected'));
-  t('ignore: the re-check ran with the new ignore list', p.sent.filter((m) => m.type === 'scan').pop().ignore.includes('Lorem ipsum'));
+  t('ignore: the re-check ran with the new ignore list', p.sent.filter((m) => m.type === 'scan').pop().ignoreLangs.es.includes('Lorem ipsum'));
   p.$('#scan').click(); await sleep(60);
   t('ignore: a fresh "Check page" still starts on Untranslated', p.$('#tabBad').getAttribute('aria-selected') === 'true');
 }
@@ -209,9 +209,9 @@ const chipsText = (p) => [...p.d.querySelectorAll('#chips .chip')].map((c) => c.
   t('mark: shown in Settings › marked list', p.$('#markedSite').value === 'Lorem ipsum');
   // ignoring a marked text takes it off the marked list (latest decision wins), and the other way round
   p.$('#tabUnsure').click(); p.$('#list .ignore-btn').click(); await sleep(90);
-  t('mark: Ignore afterwards removes it from the marked list', !p.store.marked.sites['shop.example.com'].includes('Lorem ipsum') && p.store.ignore.sites['shop.example.com'].includes('Lorem ipsum'));
+  t('mark: Ignore afterwards removes it from the marked list', !p.store.marked.sites['shop.example.com'].includes('Lorem ipsum') && p.store.ignore.langs.es.sites['shop.example.com'].includes('Lorem ipsum'));
   p.$('#tabUnsure').click(); p.$('#list .mark-btn').click(); await sleep(90);
-  t('mark: marking afterwards removes it from the ignore list', !p.store.ignore.sites['shop.example.com'].includes('Lorem ipsum') && p.store.marked.sites['shop.example.com'].includes('Lorem ipsum'));
+  t('mark: marking afterwards removes it from the ignore list', !p.store.ignore.langs.es && p.store.marked.sites['shop.example.com'].includes('Lorem ipsum'));
   p.$('#expIgnore').click(); await sleep(30);
   t('mark: exported with the ignore list', p.downloads.some((d) => d.name === 'translation-check-ignore-list.json'));
 }
@@ -346,7 +346,7 @@ const G = {
   t('206 learn: two Ignores learn nothing yet', p.$('#learnNote').hidden && !(p.store.learn.rules || []).length);
   p.d.querySelectorAll('#list .ignore-btn')[2].click(); await sleep(80);
   t('206 learn: the third similar Ignore learns a rule and says so', !p.$('#learnNote').hidden && /codes like/.test(p.$('#learnText').textContent) && p.store.learn.rules.length === 1, p.$('#learnText').textContent);
-  t('206 learn: the ignore list itself is unchanged in format (exact terms per site)', JSON.stringify(p.store.ignore.sites['shop.example.com']) === '["SKU-1001","SKU-1002","SKU-1003"]');
+  t('206 learn: the ignore list itself is unchanged in format (exact terms per site)', JSON.stringify(p.store.ignore.langs[result.lang].sites['shop.example.com']) === '["SKU-1001","SKU-1002","SKU-1003"]');
   const last = p.sent.filter((m) => m.type === 'scan').pop();
   t('206 learn: the next check sends the learned rule to the page', last.learned.length === 1 && last.learned[0].type === 'shape' && last.learned[0].value === 'code');
   t('206 learn: the rule is listed in settings with Remove', /codes like/.test(p.$('#learnedList').textContent) && !!p.$('#learnedList button'));
@@ -356,14 +356,14 @@ const G = {
   t('206 learn: can be switched off', p.store.learn.on === false && /Learning is off/.test(p.$('#learnedList').textContent));
   p.$('#expIgnore').click(); await sleep(30);
   const exp = JSON.parse(await readBlob(p.w, p.downloads.filter((d) => d.size).pop()));
-  t('206 learn: ignore-list export is version 2 and still has global/sites', exp.version === 2 && Array.isArray(exp.global) && exp.sites['shop.example.com'].length === 3 && Array.isArray(exp.learned));
+  t('206 learn: ignore-list export is version 2 and still has global/sites', exp.version === 2 && Array.isArray(exp.global) && exp.langs[result.lang].sites['shop.example.com'].length === 3 && Array.isArray(exp.learned));
 }
 {
   // a learn.js that failed to load must not break the popup: Ignore works exactly as before
   const p = await boot('popup.html', 'https://shop.example.com/x', { learn: false });
   p.$('#scan').click(); await sleep(60);
   p.$('#list .ignore-btn').click(); await sleep(80);
-  t('206 learn: without learn.js, Ignore still saves the term and re-checks', JSON.stringify(p.store.ignore.sites['shop.example.com']) === '["Add to cart"]' && p.sent.filter((m) => m.type === 'scan').length === 2);
+  t('206 learn: without learn.js, Ignore still saves the term and re-checks', JSON.stringify(p.store.ignore.langs.es.sites['shop.example.com']) === '["Add to cart"]' && p.sent.filter((m) => m.type === 'scan').length === 2);
 }
 
 // ---------- reported: CSV of the German "Connectors" page (real scan and export data) ----------
@@ -604,5 +604,96 @@ for (const [when, opts, taken] of [['before the screenshot', { away: true }, 0],
   await sleep(20);
   t('2.0.9 report choice: a saved choice is restored when the popup opens', [...q.d.querySelectorAll('#reportPick input[data-inc]')].map((b) => b.checked).join() === 'false,false,false,true');
 }
+// ---------- 2.0.9 bug: auto check showed an error and never ran ----------
+{
+  const p = await boot('popup.html', 'https://shop.example.com/x', { contains: false });
+  const box = p.$('#auto');
+  box.checked = true; box.dispatchEvent(new p.w.Event('change'));
+  t('auto 209: the site permission is asked for in the click itself, before anything is awaited', p.perms.length === 1 && p.perms[0].origins[0] === 'https://shop.example.com/*', JSON.stringify(p.perms));
+  await sleep(40);
+  t('auto 209: the site is saved and the worker told', p.store.autoSites.includes('shop.example.com') && p.runtimeSent.some((m) => m.type === 'tc-sync-auto'));
+  t('auto 209: the popup says it is on, with no error', /^On\./.test(p.$('#autoState').textContent) && !p.$('#autoState').classList.contains('err') && !p.$('#status').classList.contains('err'), p.$('#autoState').textContent + ' | ' + p.$('#status').textContent);
+}
+{
+  const p = await boot('popup.html', 'https://shop.example.com/x', { contains: false });
+  p.denyPerms();
+  p.$('#auto').checked = true; p.$('#auto').dispatchEvent(new p.w.Event('change')); await sleep(40);
+  t('auto 209: a refused permission leaves it off, with a plain message', !p.$('#auto').checked && !(p.store.autoSites || []).includes('shop.example.com') && /permission wasn’t given/.test(p.$('#status').textContent), p.$('#status').textContent);
+}
+{
+  const p = await boot('popup.html', 'https://shop.example.com/x', { contains: false });
+  const logged = []; p.w.console.error = (...a) => logged.push(a);
+  p.w.chrome.permissions.request = () => { throw new Error('This function must be called during a user gesture'); };
+  p.$('#auto').checked = true; p.$('#auto').dispatchEvent(new p.w.Event('change')); await sleep(40);
+  t('auto 209: a failure shows a clear message, not the raw error', !p.$('#auto').checked && /Couldn’t turn on auto check for this site\. Try again, or use Check page\./.test(p.$('#status').textContent) && !/gesture/.test(p.$('#status').textContent), p.$('#status').textContent);
+  t('auto 209: the full error goes to the console', logged.length === 1 && /gesture/.test(String(logged[0][1]?.message)), JSON.stringify(logged.map((a) => String(a[1]))));
+}
+{
+  const at = new Date(2026, 11, 11, 9, 5).getTime();
+  const p = await boot('popup.html', 'https://shop.example.com/x', { store: { autoSites: ['shop.example.com'] }, status: { result: { ...RESULT, checkedAt: at } } });
+  await sleep(30);
+  t('auto 209: on, with the time of the last check', p.$('#auto').checked && /^On\. Last checked at /.test(p.$('#autoState').textContent), p.$('#autoState').textContent);
+  const q = await boot('popup.html', 'https://shop.example.com/x', { store: { autoSites: ['shop.example.com'] }, status: { result: null, autoError: 'boom' } });
+  await sleep(30);
+  t('auto 209: a failed automatic check is shown, without the raw error', /couldn’t check this page\. Try Check page\./.test(q.$('#autoState').textContent) && q.$('#autoState').classList.contains('err') && !/boom/.test(q.$('#autoState').textContent), q.$('#autoState').textContent);
+  q.$('#scan').click(); await sleep(60);
+  t('auto 209: a check by hand that works clears it', !q.$('#autoState').classList.contains('err'), q.$('#autoState').textContent);
+  const r = await boot('popup.html', 'https://shop.example.com/x');
+  await sleep(30);
+  t('auto 209: off shows how it works', /^Off\./.test(r.$('#autoState').textContent), r.$('#autoState').textContent);
+}
+
+// ---------- 2.0.9 bug: an Ignore in one language stayed ignored in every other language ----------
+{
+  const DE = { ...RESULT, lang: 'de', requested: 'de' };
+  let cur = RESULT;
+  const p = await boot('popup.html', 'https://shop.example.com/x', { get result() { return cur; } });
+  p.$('#scan').click(); await sleep(60);
+  p.$('#list .ignore-btn').click(); await sleep(80);
+  const sc = p.sent.filter((m) => m.type === 'scan').pop();
+  t('lang ignore 209: Ignore on a Spanish check is saved for Spanish only', p.store.ignore.langs.es.sites['shop.example.com'].includes('Add to cart') && !(p.store.ignore.sites['shop.example.com'] || []).includes('Add to cart') && !p.store.ignore.global.includes('Add to cart'), JSON.stringify(p.store.ignore));
+  t('lang ignore 209: the page gets it as a Spanish ignore, not one for every language', sc.ignoreLangs.es.includes('Add to cart') && !sc.ignore.includes('Add to cart'), JSON.stringify(sc));
+  t('lang ignore 209: a note says which language, with "All languages"', !p.$('#ignoreNote').hidden && /ignored in Spanish only/.test(p.$('#ignoreText').textContent) && p.$('#ignoreAll').textContent === 'All languages', p.$('#ignoreText').textContent);
+  t('lang ignore 209: Settings lists it under its language', /Spanish/.test(p.$('#ignoreLangList').textContent) && /Add to cart \(this site\)/.test(p.$('#ignoreLangList').textContent), p.$('#ignoreLangList').textContent);
+  cur = DE; p.$('#lang').value = 'de'; p.$('#scan').click(); await sleep(60);
+  t('lang ignore 209: a fresh check hides the note', p.$('#ignoreNote').hidden);
+  t('lang ignore 209: switching to German, the Spanish ignore does not hide it (the page applies only ignoreLangs.de)', !p.sent.filter((m) => m.type === 'scan').pop().ignore.includes('Add to cart') && /Add to cart/.test(p.$('#list').textContent));
+  p.$('#list .ignore-btn').click(); await sleep(80);
+  t('lang ignore 209: ignoring it in German too keeps the Spanish one', p.store.ignore.langs.de.sites['shop.example.com'].includes('Add to cart') && p.store.ignore.langs.es.sites['shop.example.com'].includes('Add to cart'));
+  p.$('#ignoreAll').click(); await sleep(80);
+  const sc2 = p.sent.filter((m) => m.type === 'scan').pop();
+  t('lang ignore 209: "All languages" moves it to the all-language list for this site', p.store.ignore.sites['shop.example.com'].includes('Add to cart') && !p.store.ignore.langs.de && !p.store.ignore.langs.es && p.$('#ignoreSite').value === 'Add to cart' && sc2.ignore.includes('Add to cart'), JSON.stringify(p.store.ignore));
+}
+{
+  // Remove in Settings and Restore in the Ignored tab only touch the language they are about
+  const store = { ignore: { global: [], sites: {}, langs: { es: { global: [], sites: { 'shop.example.com': ['Lorem ipsum', 'Add to cart'] } }, de: { global: ['Lorem ipsum'], sites: {} } } } };
+  const R = { ...RESULT, stats: { ...RESULT.stats, userIgnoredN: 2 }, ignored: [{ id: 50, verdict: 'skip', kind: 'text', text: 'Lorem ipsum', reason: 'On your ignore list', byUser: true, was: 'unsure', len: 11, count: 1, occ: [{ id: 50, kind: 'text' }] }] };
+  const p = await boot('popup.html', 'https://shop.example.com/x', { store, result: R });
+  p.$('#scan').click(); await sleep(60);
+  t('lang ignore 209: a chip says how many items your ignore list hides', /2 items ignored by you/.test(chipsText(p)), chipsText(p));
+  t('lang ignore 209: Settings groups them by language, the checked one first', /^Spanish/.test(p.$('#ignoreLangList').textContent) && /German.*Lorem ipsum \(all sites\)/.test(p.$('#ignoreLangList').textContent), p.$('#ignoreLangList').textContent);
+  p.$('#tabSkip')?.click(); await sleep(10);
+  const restore = p.$('#list .restore-btn');
+  restore?.click(); await sleep(80);
+  t('lang ignore 209: Restore on the Spanish check un-ignores it in Spanish only', restore && !p.store.ignore.langs.es.sites['shop.example.com'].includes('Lorem ipsum') && p.store.ignore.langs.de.global.includes('Lorem ipsum'), JSON.stringify(p.store.ignore));
+  const rm = [...p.d.querySelectorAll('#ignoreLangList li')].find((li) => /Add to cart/.test(li.textContent))?.querySelectorAll('button')[1];
+  rm?.click(); await sleep(60);
+  t('lang ignore 209: Remove in Settings takes it off that language\'s list', rm && !p.store.ignore.langs.es, JSON.stringify(p.store.ignore));
+}
+{
+  // older stored lists (no languages) keep working as "all languages"; export and import carry the languages
+  const p = await boot('popup.html', 'https://shop.example.com/x', { store: { ignore: { global: ['Acme'], sites: { 'shop.example.com': ['Wisight'] } } } });
+  p.$('#scan').click(); await sleep(60);
+  const sc = p.sent.filter((m) => m.type === 'scan').pop();
+  t('lang ignore 209: lists saved before 2.0.9 still apply in every language', sc.ignore.join() === 'Acme,Wisight' && JSON.stringify(sc.ignoreLangs) === '{}', JSON.stringify(sc));
+  const file = JSON.stringify({ version: 2, global: [], sites: {}, langs: { de: { global: ['Speichern'], sites: { 'shop.example.com': ['Konto'] } }, 'x y': { global: ['bad'] } } });
+  Object.defineProperty(p.$('#impFile'), 'files', { value: [{ text: async () => file }], configurable: true });
+  p.$('#impFile').dispatchEvent(new p.w.Event('change')); await sleep(40);
+  t('lang ignore 209: import adds the per-language lists (and skips a bad language code)', p.store.ignore.langs.de.global.includes('Speichern') && p.store.ignore.langs.de.sites['shop.example.com'].includes('Konto') && !p.store.ignore.langs['x y'], JSON.stringify(p.store.ignore));
+  p.$('#expIgnore').click(); await sleep(30);
+  const exp = JSON.parse(await readBlob(p.w, p.downloads.filter((d) => d.size).pop()));
+  t('lang ignore 209: export carries them', exp.langs.de.global.includes('Speichern') && exp.global.includes('Acme'), JSON.stringify(exp));
+}
+
 console.log(`\npopup: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

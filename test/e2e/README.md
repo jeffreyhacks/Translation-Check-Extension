@@ -1,5 +1,8 @@
 # End-to-end test (real Chromium + the real extension)
 
+> The main end-to-end suite is now `npm run e2e` (Playwright test runner, HTML report): see `test/playwright/README.md`.
+> These Python scripts still work and cover more specialised checks; new end-to-end tests go in `test/playwright/`.
+
     pip install playwright && playwright install chromium
     npm run build && python test/e2e/run.py
 

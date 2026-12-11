@@ -11,7 +11,7 @@ class Q(http.server.SimpleHTTPRequestHandler):
 socketserver.ThreadingTCPServer.allow_reuse_address = True; socketserver.ThreadingTCPServer.daemon_threads = True
 httpd = socketserver.ThreadingTCPServer(('127.0.0.1', 8796), Q); threading.Thread(target=httpd.serve_forever, daemon=True).start()
 EXT = tempfile.mkdtemp(prefix='tc-ext-')
-for f in ['manifest.json', 'content.js', 'background.js', 'pdfcheck.js', 'popup.html', 'panel.html', 'popup.css', 'popup.js', 'learn.js']: shutil.copy(ROOT / f, EXT)
+for f in ['manifest.json', 'content.js', 'background.js', 'pdfcheck.js', 'popup.html', 'panel.html', 'popup.css', 'popup.js', 'learn.js', 'report.js']: shutil.copy(ROOT / f, EXT)
 shutil.copytree(ROOT / 'icons', pathlib.Path(EXT) / 'icons'); shutil.copytree(ROOT / 'vendor', pathlib.Path(EXT) / 'vendor')
 m = json.load(open(pathlib.Path(EXT) / 'manifest.json')); m['host_permissions'] = ['http://127.0.0.1/*']; json.dump(m, open(pathlib.Path(EXT) / 'manifest.json', 'w'))
 B = 'http://127.0.0.1:8796'
@@ -45,7 +45,7 @@ with sync_playwright() as p:
     bad = rows(); print('   untranslated:', [x[:60] for x in bad])
     for word in ['Valid', 'Completed', 'Knowledge Intelligence', 'Document Repo', 'Connectors']:
         t(f'e2e connectors: "{word}" is listed as untranslated', any(x.startswith(word) or (' ' + word + ' ') in (' ' + x + ' ') for x in bad), bad)
-    pop.click('#tabUnsure'); un = rows()
+    un = [] if pop.is_hidden('#tabUnsure') else (pop.click('#tabUnsure'), rows())[1]   # the popup hides a tab with nothing in it
     t('e2e connectors: "REST API" is not listed as unclear', not any(x.startswith('REST API') for x in un + bad), un)
     t('e2e connectors: the Format tab is shown without turning Format hints on', pop.is_visible('#tabFmt'))
     pop.click('#tabFmt'); fm = rows(); print('   format:', [x[:80] for x in fm])

@@ -54,11 +54,13 @@
     </div>
     <div class="grp">
       <h2>This site</h2>
-      <label class="opt"><input type="checkbox" id="auto"><i></i><span class="txt"><span class="t">Check <b id="hostName">site</b> automatically</span><span class="d">Runs when the site loads</span></span></label>
+      <label class="opt"><input type="checkbox" id="auto"><i></i><span class="txt"><span class="t">Check <b id="hostName">site</b> automatically</span><span class="d" id="autoState" aria-live="polite">Runs when the site loads</span></span></label>
       <details class="ignore">
         <summary>Ignore &amp; marked lists</summary>
-        <textarea id="ignoreSite" rows="2" placeholder="This site — one term per line"></textarea>
-        <textarea id="ignoreGlobal" rows="2" placeholder="All sites — one term per line"></textarea>
+        <textarea id="ignoreSite" rows="2" placeholder="This site, all languages — one term per line"></textarea>
+        <textarea id="ignoreGlobal" rows="2" placeholder="All sites, all languages — one term per line"></textarea>
+        <h3 class="sub">Ignored in one language</h3>
+        <ul id="ignoreLangList" class="learned" aria-label="Ignored in one language"></ul>
         <label class="opt"><input type="checkbox" id="learn" checked><i></i><span class="txt"><span class="t">Learn from Ignore</span><span class="d">After 3 similar Ignores, skip the rest automatically</span></span></label>
         <ul id="learnedList" class="learned" aria-label="Learned rules"></ul>
         <h3 class="sub">Marked untranslated</h3>
@@ -99,6 +101,10 @@
     <div id="mismatch" class="banner" hidden>
       <span id="mismatchText"></span>
       <button id="mismatchFix"></button>
+    </div>
+    <div id="ignoreNote" class="banner learnt" hidden role="status">
+      <span id="ignoreText"></span>
+      <button id="ignoreAll" title="Never flag this text, whatever language the page is checked in (brand and product names)">All languages</button>
     </div>
     <div id="learnNote" class="banner learnt" hidden role="status">
       <span id="learnText"></span>

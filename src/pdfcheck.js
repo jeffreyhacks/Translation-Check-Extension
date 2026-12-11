@@ -92,6 +92,9 @@ export async function analyzePdf({ pdfjs, data, params, send, onProgress = () =>
     lang = metaLang || (await send({ type: 'tc-dominant', texts: blocks.map((b) => b.text).filter((t) => t.length >= 30).sort((a, b) => b.length - a.length) }))?.lang;
     if (!lang) return { error: 'Couldn’t tell which language this PDF is in. Pick a language instead of “auto”.' };
   }
+  // what was ignored while checking in this language only (2.0.9), on top of what is ignored in every language
+  const byLang = params.ignoreLangs && typeof params.ignoreLangs === 'object' && Array.isArray(params.ignoreLangs[lang]) ? params.ignoreLangs[lang] : [];
+  p.ignore = [...p.ignore, ...byLang.filter((x) => typeof x === 'string')];
 
   // 3. mask untranslatables, spot broken strings
   onProgress({ stage: 'judge' });

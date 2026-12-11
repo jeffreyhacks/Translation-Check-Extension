@@ -42,6 +42,7 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
   const send = (m) => { try { const p = api.runtime.sendMessage(m); return p && p.then ? p : Promise.resolve(p); } catch (e) { return Promise.reject(e); } };
   const quiet = (m) => send(m).catch(() => {});
 
+  let autoError = ''; // why the automatic check of this page failed (shown in the popup; the full error is in the console)
   let state = null, last = null, seq = 0, chain = Promise.resolve(), timer = 0, firstChange = 0, langDirty = false, sweeping = 0;
   let visCache = new WeakMap(), blockCache = new WeakMap(), ctxCache = new WeakMap();
   const vcache = new Map(), targets = new Map(), styled = new Map(), marks = new Map();
@@ -762,6 +763,7 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
     groups.sort((a, b) => order[a.verdict] - order[b.verdict] || b.len - a.len);
     state.allIssues = groups.slice(0, 5000);
     state.allIgnored = group(ignored).slice(0, 5000);
+    stats.userIgnoredN = state.allIgnored.filter((g) => g.byUser).length; // "3 on your ignore list" beside the score
     issueById = new Map(issues.map((i) => [i.id, i]));
     // "skipped" chip: codes, technical terms and ignored terms actually set aside in the end (not dates, not rules learned from Ignore)
     stats.ignoredN = state.items.filter((it) => it.v.v === 'skip' && !it.dateOnly && !it.v.unconfirmed && !/learned/.test(it.v.reason || '') && nodeOf(it).isConnected).length;
@@ -782,7 +784,7 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
     // 100% only when nothing counts as not translated: a little leftover English must not round up to 100%
     const pct = judged ? Math.round((stats.ok / judged) * 100) : null;
     last = {
-      lang: p.lang, requested: p.requested, mode: p.mode, host: location.hostname, pageLang: document.documentElement.lang || '', stats, auto: state.auto,
+      checkedAt: Date.now(), lang: p.lang, requested: p.requested, mode: p.mode, host: location.hostname, pageLang: document.documentElement.lang || '', stats, auto: state.auto,
       appLang: state.appLang?.lang || '', appLangFrom: state.appLang?.from || '', interfaceOnly: !!p.interfaceOnly,
       score: pct === 100 && stats.bad + acceptedBad > 0 ? 99 : pct,
       issues: groups.slice(0, 300).map((i) => ({ ...i, text: i.text.slice(0, 160) })), truncated: Math.max(0, groups.length - 300),
@@ -1070,15 +1072,18 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
     const host = location.hostname, k = nk(text);
     let d = {};
     try { d = await api.storage.local.get(['ignore', 'marked']); } catch (e) { /* storage unavailable: still apply to this check */ }
-    const ig = { global: [], sites: {}, ...(d.ignore || {}) }, mk = { global: [], sites: {}, ...(d.marked || {}) };
-    const drop = (o) => { o.global = (o.global || []).filter((x) => nk(x) !== k); for (const h of Object.keys(o.sites || {})) o.sites[h] = o.sites[h].filter((x) => nk(x) !== k); };
-    drop(mk); if (kind !== 'unmark') drop(ig);
-    const into = (o) => { const l = host ? (o.sites[host] = o.sites[host] || []) : o.global; l.push(text); };
+    const ig = { global: [], sites: {}, langs: {}, ...(d.ignore || {}) }, mk = { global: [], sites: {}, ...(d.marked || {}) };
+    const drop = (o) => { o.global = (o.global || []).filter((x) => nk(x) !== k); o.sites = o.sites || {}; for (const h of Object.keys(o.sites)) o.sites[h] = o.sites[h].filter((x) => nk(x) !== k); };
+    const lang = state.p.lang; // an Ignore here belongs to the language being checked (2.0.9)
+    drop(mk);
+    // Ignore: moved into this language's list (other languages' lists are left alone). Mark: off every ignore list (the latest decision wins).
+    if (kind === 'ignore' && lang) { if (ig.langs?.[lang]) drop(ig.langs[lang]); } else if (kind !== 'unmark') { drop(ig); for (const o of Object.values(ig.langs || {})) if (o) drop(o); }
+    const into = (o) => { o.sites = o.sites || {}; o.global = o.global || []; const l = host ? (o.sites[host] = o.sites[host] || []) : o.global; l.push(text); };
     if (kind === 'mark') into(mk);
-    if (kind === 'ignore') into(ig);
+    if (kind === 'ignore') { if (lang) into((ig.langs = ig.langs || {})[lang] = ig.langs[lang] || { global: [], sites: {} }); else into(ig); }
     try { await api.storage.local.set({ ignore: ig, marked: mk }); } catch (e) { /* see above */ }
     const lists = (o) => [...(o.global || []), ...((o.sites || {})[host] || [])];
-    const res = await scan({ ...state.params, ignore: lists(ig), marked: lists(mk) });
+    const res = await scan({ ...state.params, ignore: lists(ig), ignoreLangs: ignoreByLang(ig, host), marked: lists(mk) });
     if (!res.error) announce(true);
   }
   document.addEventListener('mousemove', onMove, { passive: true });
@@ -1186,6 +1191,23 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
     } catch (e) { /* keep the previous result */ }
   }
 
+  // The ignore list for a check in `lang` (2.0.9): what was ignored for all languages (params.ignore), plus what was ignored while checking in
+  // that language only (params.ignoreLangs[lang]). An item ignored on the German check is listed again on the English check.
+  function ignoreFor(params, lang) {
+    const all = Array.isArray(params.ignore) ? params.ignore : [];
+    const by = params.ignoreLangs && typeof params.ignoreLangs === 'object' ? params.ignoreLangs[lang] : null;
+    return [...all, ...(Array.isArray(by) ? by : [])].filter((x) => typeof x === 'string');
+  }
+  // The stored lists as the page sends them: { de: ['Speichern', …], … } for this site (all sites included), from ignore.langs.
+  function ignoreByLang(ig, host) {
+    const out = {};
+    for (const [l, o] of Object.entries((ig && ig.langs) || {})) {
+      const list = [...((o && o.global) || []), ...(((o && o.sites) || {})[host] || [])];
+      if (list.length) out[l] = list;
+    }
+    return out;
+  }
+
   // Terms and rules for a check in p.lang. Rules learned from Ignore clicks are tied to the language they were learned for. A learned term
   // (the same text ignored on two sites) is applied to the whole text after judging, like the other learned rules, never masked beforehand.
   function termState(p) {
@@ -1229,7 +1251,7 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
     describedIds = new Set([...document.querySelectorAll('[aria-describedby]')].flatMap((e) => e.getAttribute('aria-describedby').split(/\s+/)).filter(Boolean));
     const p = {
       lang, requested: params.lang, mode: params.mode || 'balanced', attrs: !!params.attrs, unsure: !!params.unsure,
-      related: params.related !== false, ignore: params.ignore || [], hints: !!params.hints,
+      related: params.related !== false, ignore: ignoreFor(params, lang), hints: !!params.hints,
       bugs: params.bugs !== false, source: params.source !== false, live: params.live !== false,
       verify: params.verify !== false, confirmedOnly: !!params.confirmedOnly, interfaceOnly: !!params.interfaceOnly,
       learned: Array.isArray(params.learned) ? params.learned : [],
@@ -1252,6 +1274,7 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
         state.auto = auto;
         p.lang = state.auto.lang;
         if (!p.lang) return { error: 'This page doesn’t declare its language (no lang attribute) and its text is too short to tell. Pick a language instead of “Page’s own language”.' };
+        p.ignore = ignoreFor(params, p.lang); state.okSet = new Set(p.ignore.map(nk)); // so do Ignore clicks (2.0.9)
         Object.assign(state, termState(p)); // learned rules belong to a language: only now is it known
       }
       const srcP = p.source ? loadSource(p) : null;
@@ -1287,10 +1310,10 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
 
   api.runtime.onMessage.addListener((msg, _sender, reply) => {
     switch (msg?.type) {
-      case 'scan': scan(msg).then(reply, (e) => reply({ error: String(e) })); return true;
+      case 'scan': scan(msg).then((r) => { if (r && !r.error) autoError = ''; reply(r); }, (e) => reply({ error: String(e) })); return true;
       case 'clear': clearAll(); announce(false); reply({ ok: true }); break;
       case 'focus': reply({ ok: focusIssue(msg.id) }); break;
-      case 'status': reply({ result: last }); break;
+      case 'status': reply({ result: last, ...(autoError ? { autoError } : {}) }); break;
       case 'export': exportData().then(reply, (e) => reply({ error: String(e), issues: [] })); return true;
       case 'tc-snap': { // answered once the page has painted after scrolling, so the screenshot shows it
         const r = snapPrep(msg.id);
@@ -1306,18 +1329,27 @@ import { isAppData, appLanguage, QUOTED } from './appdata.js';
     return false;
   });
 
-  // Sites the user opted in to are checked automatically after load.
+  // Sites the user opted in to are checked automatically after load. Live updates stay on, so pages opened inside the app (no reload) are
+  // checked as their content changes. 2.0.9: a site switched on before any setting was saved is checked too (it used to be skipped without a
+  // word), and a failed check is kept for the popup (a short message) and written in full to the page's console.
   (async () => {
+    let d;
+    try { d = await api.storage.local.get(['opts', 'autoSites', 'ignore', 'learn', 'marked']); } catch (e) { return; } // storage unavailable
+    if (!d || !(d.autoSites || []).includes(location.hostname)) return;
     try {
-      const d = await api.storage.local.get(['opts', 'autoSites', 'ignore', 'learn', 'marked']);
-      if (!d || !d.opts || !(d.autoSites || []).includes(location.hostname)) return;
       await new Promise((r) => setTimeout(r, 1200));
       if (seq) return; // already checked by hand
-      const ig = d.ignore || {};
-      const learned = d.learn && d.learn.on !== false && Array.isArray(d.learn.rules) ? d.learn.rules.filter((r) => r && (r.scope === '*' || r.scope === location.hostname)) : [];
-      const mk = d.marked || {};
-      await scan({ ...d.opts, live: true, ignore: [...(ig.global || []), ...((ig.sites || {})[location.hostname] || [])], learned,
-        marked: [...(mk.global || []), ...((mk.sites || {})[location.hostname] || [])] });
-    } catch (e) { /* storage unavailable */ }
+      const host = location.hostname, ig = d.ignore || {}, mk = d.marked || {};
+      const learned = d.learn && d.learn.on !== false && Array.isArray(d.learn.rules) ? d.learn.rules.filter((r) => r && (r.scope === '*' || r.scope === host)) : [];
+      const res = await scan({ lang: 'auto', mode: 'balanced', unsure: true, ...(d.opts || {}), live: true, ignore: [...(ig.global || []), ...((ig.sites || {})[host] || [])],
+        ignoreLangs: ignoreByLang(ig, host), learned, marked: [...(mk.global || []), ...((mk.sites || {})[host] || [])] });
+      if (res === replaced) return; // a check started by hand took over
+      if (res && res.error) throw new Error(res.error);
+      autoError = '';
+      announce(true); // an open popup or side panel shows the result
+    } catch (e) {
+      autoError = String(e && e.message ? e.message : e);
+      try { console.error('[Translation Check] Auto check couldn’t check this page:', e); } catch (x) { /* no console */ }
+    }
   })();
 })();

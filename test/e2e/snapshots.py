@@ -11,7 +11,7 @@ class Q(http.server.SimpleHTTPRequestHandler):
 socketserver.ThreadingTCPServer.allow_reuse_address = True; socketserver.ThreadingTCPServer.daemon_threads = True
 httpd = socketserver.ThreadingTCPServer(('127.0.0.1', 8798), Q); threading.Thread(target=httpd.serve_forever, daemon=True).start()
 EXT = tempfile.mkdtemp(prefix='tc-ext-')
-for f in ['manifest.json', 'content.js', 'background.js', 'pdfcheck.js', 'popup.html', 'panel.html', 'popup.css', 'popup.js', 'learn.js']: shutil.copy(ROOT / f, EXT)
+for f in ['manifest.json', 'content.js', 'background.js', 'pdfcheck.js', 'popup.html', 'panel.html', 'popup.css', 'popup.js', 'learn.js', 'report.js']: shutil.copy(ROOT / f, EXT)
 shutil.copytree(ROOT / 'icons', pathlib.Path(EXT) / 'icons'); shutil.copytree(ROOT / 'vendor', pathlib.Path(EXT) / 'vendor')
 # the test copy stands in for the toolbar click (activeTab) with a host permission
 m = json.load(open(pathlib.Path(EXT) / 'manifest.json')); m['host_permissions'] = ['<all_urls>']; json.dump(m, open(pathlib.Path(EXT) / 'manifest.json', 'w'))
@@ -48,14 +48,14 @@ with sync_playwright() as p:
     page.evaluate("() => [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight + 4).forEach((e) => { e.scrollTop = 37; })")
     before = page.evaluate(SCROLLS); print('   scroll positions before:', before, 'window', page.evaluate("() => [innerWidth, innerHeight]"))
     with pop.expect_download(timeout=120000) as dl:
-        pop.evaluate("() => document.querySelector('#expHtml').click()")
+        pop.evaluate("() => { document.querySelector('#expHtml').click(); document.querySelector('#expGo').click(); }")   # Report opens a section picker; Download report starts it
     path = dl.value.path(); html = open(path, encoding='utf-8').read()
     shutil.copy(path, SHOTS / 'report-with-pictures.html')
     imgs = re.findall(r'<img src="data:image/jpeg;base64,([^"]+)"', html)
-    rows = html.count('<tr>') - 1
-    findings = len(re.findall(r'<tr><td>(?:Not translated|Can’t tell|Broken text|Format hint)</td>', html))
-    print(f'   {rows} rows, {findings} findings, {len(imgs)} pictures; status: {pop.inner_text("#status")}')
-    t('e2e pictures: the report has an "On the page" column', '<th>On the page</th>' in html)
+    findings = html.count('<article class="card issue"')                     # one card per finding (Findings, Needs review, Format hints)
+    shots = html.count('<figure class="col-shot">')
+    print(f'   {findings} findings, {shots} screenshot slots, {len(imgs)} pictures; status: {pop.inner_text("#status")}')
+    t('e2e pictures: the report has finding cards with a screenshot slot', findings >= 1 and shots >= 1, (findings, shots))
     t('e2e pictures: a picture for the findings on screen', len(imgs) >= max(1, findings - 3), (len(imgs), findings))
     from PIL import Image
     import io

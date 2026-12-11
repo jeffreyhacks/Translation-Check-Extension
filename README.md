@@ -78,6 +78,13 @@ Every row under **Unclear** has two buttons:
 
 The latest choice wins: marking an ignored text removes it from the ignore list, and the other way round.
 
+**Ignore belongs to the language that was checked.** Text ignored on a German check is ignored on later German checks only: check the same
+page in English and it is listed again. After an Ignore, a note under the score says *ignored in German only* with an **All languages**
+button, for brand and product names that are never translated. Settings › *Ignored in one language* lists these texts by language, with
+**All languages** and **Remove**. Terms typed into the two ignore boxes, and lists saved before 2.0.9, apply in every language. A chip beside
+the score (*N items ignored by you*) says how many items the ignore list hides on the current check. **Restore** in the Ignored tab
+takes a text off the all-language lists and the checked language's list; what was ignored for another language stays ignored there.
+
 ### Ignore that learns
 Ignore remembers what the text looked like, where it was and which language was checked, and three similar Ignores make a rule:
 - the same text ignored on two sites is ignored on all sites;
@@ -140,7 +147,7 @@ listed at all; text read as another language (English, German…) stays a findin
 | | **Compare with source language** | Flags text identical to the page's English (`hreflang`) version. |
 | | **Format hints** | Checks number and price formats. Date and time formats are checked on every scan. |
 | This site | **Check site automatically** | Checks every page of the current site when it loads (asks for access to that one site). |
-| | **Ignore & marked lists** | The ignore list and the marked-untranslated list, for this site and for all sites, editable one per line. |
+| | **Ignore & marked lists** | The ignore list (all languages) and the marked-untranslated list, for this site and for all sites, editable one per line; below them, texts ignored in one language, grouped by language. |
 
 ## How detection works
 
@@ -298,8 +305,14 @@ any highlights it left behind. Reloading the tab gives the cleanest start.
 
 ## Checking a site automatically
 Settings → *This site* → **Check … automatically** asks Chrome for access to that one site and then checks every page you open there, with
-live updates on. The choice is saved first and the background worker finishes the setup, so it also works if Chrome closes the popup while
-the permission prompt is open.
+live updates on, so pages opened inside the app without a reload are checked as their content changes. The permission is asked for as part
+of the click (before 2.0.9 the list was saved first, which used up the click: the browser refused the prompt and auto check never started).
+The choice is saved straight after, and the background worker finishes the setup, so it also works if Chrome closes the popup while the
+permission prompt is open.
+
+The line under the switch says whether auto check is on and when the page was last checked. If the automatic check fails, it says *Auto
+check couldn't check this page. Try Check page.*, and the full error is written to the page's console (`[Translation Check] Auto check
+couldn't check this page`).
 
 ## PDFs
 Open a PDF in Chrome and click the toolbar icon → **Check PDF**. The file is read with pdf.js and checked the same way as a page. Clicking a

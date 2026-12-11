@@ -10,3 +10,11 @@
 - Update the local folder (`Downloads\translation-check` on the user's computer) first. Don't commit or push to GitHub until the user asks.
 - After changing `src/`, run `npm test` (it rebuilds `content.js`, `background.js`, `pdfcheck.js`, `report.js` and `panel.html` first) and commit the built files too.
 - `src/wordlists.js` is generated: run `npm run wordlists` and don't edit it by hand.
+
+## Before calling any development work done (Playwright end-to-end check)
+1. Run `npm test`, then `npm run e2e`. The second rebuilds and drives the built extension in real Chromium (`test/playwright/`).
+2. If anything fails, read `playwright-report/summary.md`, then the failing test's screenshot, trace and `error-context.md` in `test-results/`. Fix the cause in `src/` (or in the test if the test itself is wrong; say which and why). Never delete, skip or loosen a test just to get green. Re-run both suites until they pass.
+3. A test marked flaky (passed only on retry) counts as a problem to look into, not a pass.
+4. Every new feature or bug fix gets a Playwright test in `test/playwright/` that would have failed before the change. Add a test page to `test/e2e/site/` if needed.
+5. Finish by sharing the result with the user: paste the contents of `playwright-report/summary.md`, list what failed along the way and how it was fixed, and mention that `npm run e2e:report` opens the full HTML report.
+- First time on a machine: `npm install`, then `npm run e2e:install` (downloads Playwright's Chromium). Set `CHROME=<path>` to use another Chromium build, `TC_HEADED=1` to watch the browser.

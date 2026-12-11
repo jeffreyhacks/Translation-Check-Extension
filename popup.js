@@ -25,7 +25,9 @@ const CHEV = { left: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6
 
 let loads = 0; // page loads of the shown tab (side panel)
 let tabId = null, tabUrl = '', host = '', isPdf = false, result = null, view = 'bad', cursor = -1;
-let ign = { global: [], sites: {} }, marked = { global: [], sites: {} }, autoSites = [], mem = L ? L.emptyMemory() : null, occAt = new Map(), lastLearned = [];
+let ignoredLast = null; // { term, lang }: the last Ignore, offered "All languages" in the note under the score
+let autoErr = ''; // the automatic check on this page failed (the page script's message)
+let ign = { global: [], sites: {}, langs: {} }, marked = { global: [], sites: {} }, autoSites = [], mem = L ? L.emptyMemory() : null, occAt = new Map(), lastLearned = [];
 
 // ---------- Language picker: "Page's own language", then English name first, e.g. "German (Deutsch)" ----------
 {
@@ -49,7 +51,16 @@ const mode = () => document.querySelector('input[name=mode]:checked')?.value || 
 const storable = () => ({ unclearMarks: 2, lang: $('#lang').value, mode: mode(), attrs: $('#attrs').checked, unsure: $('#unsure').checked, related: $('#related').checked,
   verify: $('#verify').checked, confirmedOnly: $('#confirmed').checked, interfaceOnly: $('#interfaceOnly').checked, live: $('#live').checked, source: $('#source').checked, hints: $('#hints').checked, hoverCard: $('#hoverCard').checked });
 const learnedRules = () => (L && mem && mem.on ? L.rulesFor(mem, host) : []);
-const options = () => ({ ...storable(), ignore: [...ign.global, ...(ign.sites[host] || [])], learned: learnedRules(), marked: [...marked.global, ...(marked.sites[host] || [])] });
+// Ignore lists (2.0.9): ign.global and ign.sites hold what is ignored in every language (typed in Settings, or "All languages");
+// ign.langs[lang] holds, in the same shape, what was ignored while checking in that language, and is only applied to checks in it.
+const normLists = (o) => ({ global: Array.isArray(o?.global) ? o.global : [], sites: o?.sites && typeof o.sites === 'object' ? o.sites : {} });
+const normIgnore = (o) => ({ ...normLists(o), langs: Object.fromEntries(Object.entries(o?.langs && typeof o.langs === 'object' ? o.langs : {}).map(([l, x]) => [l, normLists(x)])) });
+const ignoreLangs = () => {
+  const out = {};
+  for (const [l, o] of Object.entries(ign.langs)) { const list = [...o.global, ...(o.sites[host] || [])]; if (list.length) out[l] = list; }
+  return out;
+};
+const options = () => ({ ...storable(), ignore: [...ign.global, ...(ign.sites[host] || [])], ignoreLangs: ignoreLangs(), learned: learnedRules(), marked: [...marked.global, ...(marked.sites[host] || [])] });
 const save = () => api.storage.local.set({ opts: storable(), ignore: ign, marked, autoSites, ...(mem ? { learn: mem } : {}) });
 const send = (msg) => api.tabs.sendMessage(tabId, msg);
 // Browser pages (vivaldi:, chrome:, edge:, opera:, about:...) can never be scripted by an extension.
@@ -143,6 +154,10 @@ function renderChips() {
     const acc = stats.acceptedN ? `, including the ${stats.acceptedN} accepted untranslated` : '';
     box.append(chip(ICON.skip, `${stats.ignoredN} skipped`, `Part of the ${ignoredCount(stats)} ignored: codes, IDs, numbers with units, technical terms, language names and text on your ignore list or accepted by you${acc}. Names have their own chip.`));
   }
+  if (stats.userIgnoredN) { // 2.0.9: what your ignore list hides on this check, so a missing item is explained
+    const n = stats.userIgnoredN;
+    box.append(chip(ICON.skip, `${n} ${n === 1 ? 'item' : 'items'} ignored by you`, `Hidden from this ${nameOf(result.lang)} check by your ignore list (Ignore clicks for ${nameOf(result.lang)}, and terms ignored in all languages). They are listed in the Ignored tab with Restore.`));
+  }
   if (stats.nameN) box.append(chip(ICON.user, `${stats.nameN} ${stats.nameN === 1 ? 'name' : 'names'}`, `Part of the ${ignoredCount(stats)} ignored: people, places and brands read the same in every language, so they were left alone`));
   if (stats.assumedN) box.append(chip('', `${stats.assumedN} assumed`, `Part of the ${stats.okN} translated: unclear short strings counted as translated because the rest of the page is. They are listed in the Ignored tab as “Assumed translated”.`));
   if (stats.learnedN) box.append(chip(ICON.skip, `${stats.learnedN} auto-ignored`, 'Skipped by rules learned from your Ignore clicks (Settings › Ignore list)'));
@@ -160,6 +175,7 @@ function ignoredParts(stats) {
 }
 
 function render() {
+  showAuto();
   if (!result) { $('#result').hidden = true; return; }
   $('#result').hidden = false;
   const { stats, score } = result;
@@ -409,6 +425,7 @@ async function runPdf(url, params, fileGrant) {
 }
 
 async function runScan({ keepView = false, fileGrant } = {}) {
+  if (!keepView) { ignoredLast = null; showIgnored(); }
   const btn = $('#scan');
   btn.disabled = true;
   setStatus('Checking…');
@@ -423,7 +440,9 @@ async function runScan({ keepView = false, fileGrant } = {}) {
     if (gone()) return drop();
     if (res?.error) throw new Error(res.error);
     result = res; view = keepView ? view : 'bad'; cursor = -1; occAt.clear(); // after Ignore the person stays on the list they were working in
+    if (!pdf) autoErr = ''; // a check that worked replaces an automatic one that failed
     setStatus('');
+    renderLangIgnores(); // the checked language comes first in Settings › Ignored in one language
     render();
   } catch (e) {
     if (gone()) return drop();
@@ -451,11 +470,18 @@ $('#settingsBtn').onclick = () => { const open = $('#settings').hidden; $('#sett
 // ---------- Never-flag lists (this site + all sites), import / export ----------
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 const drop = (lists, term) => { lists.global = lists.global.filter((x) => !same(x, term)); for (const h of Object.keys(lists.sites)) lists.sites[h] = lists.sites[h].filter((x) => !same(x, term)); };
+// off the ignore lists: the all-language ones, and the given language's (every language's when none is given)
+const dropIgnore = (term, lang) => {
+  drop(ign, term);
+  for (const [l, o] of Object.entries(ign.langs)) if (lang === undefined || l === lang) { drop(o, term); if (!o.global.length && !Object.values(o.sites).some((x) => x.length)) delete ign.langs[l]; }
+};
+const short = (term) => (term.length > 40 ? term.slice(0, 40) + '…' : term);
+const siteList = (o) => (host ? (o.sites[host] = o.sites[host] || []) : o.global);
 // "Untranslated" on an unclear item: listed as untranslated on every check of this site (all sites when there is no site), until Unmark.
 async function addMarked(term) {
   const list = host ? (marked.sites[host] = marked.sites[host] || []) : marked.global;
   if (!list.some((x) => same(x, term))) list.push(term);
-  drop(ign, term); // the latest decision wins
+  dropIgnore(term); // the latest decision wins
   syncIgnoreBoxes();
   await save();
   await runScan({ keepView: true });
@@ -467,18 +493,24 @@ async function removeMarked(term) {
   await save();
   await runScan({ keepView: true });
 }
-// Restore from the Ignored tab: off the ignore list (this site and all sites), so the next check lists it where the models put it.
+// Restore from the Ignored tab: off the ignore list (this site and all sites; all languages and the language checked), so the next check
+// lists it where the models put it. What was ignored for another language only stays ignored there.
 async function removeIgnore(term) {
-  drop(ign, term);
+  dropIgnore(term, result?.lang || '');
   syncIgnoreBoxes();
   await save();
   await runScan({ keepView: true });
-  setStatus(`“${term.length > 40 ? term.slice(0, 40) + '…' : term}” restored.`);
+  setStatus(`“${short(term)}” restored.`);
 }
+// Ignore: for the language that was checked only (2.0.9). Switching the check to another language lists the text again there.
+// With no language known it goes on the all-language list, as before.
 async function addIgnore(term, issue) {
-  const list = host ? (ign.sites[host] = ign.sites[host] || []) : ign.global;
+  const lang = result?.lang || '';
+  const lists = lang ? (ign.langs[lang] = ign.langs[lang] || { global: [], sites: {} }) : ign;
+  const list = siteList(lists);
   if (!list.some((x) => same(x, term))) list.push(term);
   drop(marked, term); // the latest decision wins
+  ignoredLast = lang ? { term, lang } : null; showIgnored();
   // learning: remember what was ignored and where; three similar Ignores make a rule (see learn.js)
   if (L && mem && mem.on && issue) {
     const r = L.record(mem, { text: term, host, slot: issue.slot || '', lang: result?.lang || '' }); // a rule belongs to the language that was checked
@@ -490,6 +522,22 @@ async function addIgnore(term, issue) {
   await save();
   runScan({ keepView: true });
 }
+function showIgnored() {
+  $('#ignoreNote').hidden = !ignoredLast;
+  if (ignoredLast) $('#ignoreText').textContent = `“${short(ignoredLast.term)}” ignored in ${nameOf(ignoredLast.lang)} only.`;
+}
+// "All languages": a brand or product name that must never be translated is ignored whatever language the page is checked in
+async function ignoreInAllLanguages(term) {
+  dropIgnore(term);
+  const list = siteList(ign);
+  if (!list.some((x) => same(x, term))) list.push(term);
+  ignoredLast = null; showIgnored();
+  syncIgnoreBoxes();
+  await save();
+  setStatus(`“${short(term)}” ignored in all languages.`);
+  runScan({ keepView: true });
+}
+$('#ignoreAll').onclick = () => { if (ignoredLast) ignoreInAllLanguages(ignoredLast.term); };
 function showLearned() {
   $('#learnNote').hidden = !lastLearned.length;
   if (!lastLearned.length) return;
@@ -522,8 +570,34 @@ $('#learn').addEventListener('change', async () => { if (mem) { mem = { ...mem, 
 function syncIgnoreBoxes() {
   $('#ignoreGlobal').value = ign.global.join('\n');
   $('#ignoreSite').value = (ign.sites[host] || []).join('\n');
+  renderLangIgnores();
   $('#markedSite').value = (marked.sites[host] || []).join('\n');
   $('#markedGlobal').value = marked.global.join('\n');
+}
+// Settings › Ignored in one language: grouped by language (this site and all sites), each with Remove and "All languages"
+function renderLangIgnores() {
+  const box = $('#ignoreLangList');
+  if (!box) return;
+  box.replaceChildren();
+  const langs = Object.keys(ign.langs).filter((l) => ign.langs[l].global.length || (ign.langs[l].sites[host] || []).length)
+    .sort((a, b) => (a === result?.lang ? -1 : b === result?.lang ? 1 : nameOf(a).localeCompare(nameOf(b))));
+  if (!langs.length) { box.append(el('li', 'empty', 'Nothing ignored in one language only for this site')); return; }
+  for (const l of langs) {
+    const o = ign.langs[l];
+    box.append(el('li', 'lang-head', nameOf(l)));
+    for (const [term, where] of [...(o.sites[host] || []).map((x) => [x, 'this site']), ...o.global.map((x) => [x, 'all sites'])]) {
+      const li = el('li');
+      li.append(el('span', '', `${term} (${where})`));
+      const all = el('button', '', 'All languages');
+      all.title = 'Ignore it in every language (brand and product names)';
+      all.addEventListener('click', () => ignoreInAllLanguages(term));
+      const x = el('button', '', 'Remove');
+      x.title = `List it again on ${nameOf(l)} checks`;
+      x.addEventListener('click', async () => { dropIgnore(term, l); syncIgnoreBoxes(); await save(); setStatus(`“${short(term)}” is no longer ignored in ${nameOf(l)}.`); if (result && result.lang === l) runScan({ keepView: true }); });
+      li.append(all, x);
+      box.append(li);
+    }
+  }
 }
 $('#ignoreGlobal').addEventListener('change', () => { ign.global = lines($('#ignoreGlobal').value); save(); });
 $('#ignoreSite').addEventListener('change', () => { if (host) { ign.sites[host] = lines($('#ignoreSite').value); save(); } });
@@ -543,8 +617,15 @@ $('#impFile').addEventListener('change', async () => {
   try {
     const d = JSON.parse(await $('#impFile').files[0].text());
     const clean = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()) : []);
-    ign.global = [...new Set([...ign.global, ...clean(d.global)])];
-    for (const [h, l] of Object.entries(d.sites || {})) ign.sites[h] = [...new Set([...(ign.sites[h] || []), ...clean(l)])];
+    const merge = (into, from) => {
+      into.global = [...new Set([...into.global, ...clean(from.global)])];
+      for (const [h, l] of Object.entries(from.sites || {})) into.sites[h] = [...new Set([...(into.sites[h] || []), ...clean(l)])];
+    };
+    merge(ign, d);
+    for (const [l, o] of Object.entries(d.langs && typeof d.langs === 'object' ? d.langs : {})) { // files exported since 2.0.9: ignored per language
+      if (!/^[a-z]{2,3}(?:-[A-Za-z0-9]+)?$/.test(l) || !o || typeof o !== 'object') continue;
+      merge(ign.langs[l] = ign.langs[l] || { global: [], sites: {} }, o);
+    }
     if (d.marked && typeof d.marked === 'object') { // files exported since "Mark untranslated" also carry the marked texts
       marked.global = [...new Set([...marked.global, ...clean(d.marked.global)])];
       for (const [h, l] of Object.entries(d.marked.sites || {})) marked.sites[h] = [...new Set([...(marked.sites[h] || []), ...clean(l)])];
@@ -751,19 +832,41 @@ $('#auto').addEventListener('change', async (e) => {
       const scheme = tabUrl.split(':')[0];
       if (!host || !/^https?$/.test(scheme)) throw new Error('this page type can’t be checked automatically');
       autoSites = [...new Set([...autoSites, host])];
-      await save();
-      if (!(await api.permissions.request({ origins: hostOrigins([scheme]) }))) { autoSites = before; await save(); e.target.checked = false; return; }
+      // 2.0.9: the permission is asked for first, while this is still the click. Saving the list first (an await) used up the click, and the
+      // browser then refused the prompt ("This function must be called during a user gesture"; always in Firefox), so auto check never started.
+      // The list is saved right after the request has started: the prompt can close this popup, and the worker registers the page script
+      // once the permission arrives.
+      const asked = Promise.resolve(api.permissions.request({ origins: hostOrigins([scheme]) }));
+      const saved = save();
+      const granted = await asked;
+      await saved;
+      if (!granted) { autoSites = before; await save(); e.target.checked = false; showAuto(); setStatus('Auto check is off: the site permission wasn’t given.'); return; }
     } else {
       autoSites = autoSites.filter((h) => h !== host);
       await save();
       for (const o of hostOrigins(['http', 'https'])) { try { await api.permissions.remove({ origins: [o] }); } catch {} }
     }
     try { await api.runtime.sendMessage({ type: 'tc-sync-auto' }); } catch {}
+    showAuto();
+    if (on) setStatus('Auto check is on: this site is checked each time a page loads, starting with the next load.');
   } catch (err) {
     autoSites = before; try { await save(); } catch {}
-    e.target.checked = !on; setStatus('Could not change auto-check: ' + (err.message || err), true);
+    e.target.checked = !on; showAuto();
+    console.error('[Translation Check] auto check could not be changed:', err); // the full error, for debugging
+    setStatus(on ? 'Couldn’t turn on auto check for this site. Try again, or use Check page.' : 'Couldn’t turn off auto check for this site. Try again.', true);
   }
 });
+// The line under "Check … automatically": whether it is on, and when this page was last checked (or that the automatic check failed).
+function showAuto() {
+  const d = $('#autoState');
+  if (!d) return;
+  const on = $('#auto').checked;
+  d.classList.toggle('err', on && !!autoErr);
+  if (!on) { d.textContent = $('#auto').disabled ? 'Not available on this page' : 'Off. Runs when the site loads'; return; }
+  if (autoErr) { d.textContent = 'On. Auto check couldn’t check this page. Try Check page.'; return; }
+  const at = result && result.kind !== 'pdf' && result.checkedAt;
+  d.textContent = at ? `On. Last checked at ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'On. Runs when a page of this site loads';
+}
 
 for (const id of ['lang', 'attrs', 'unsure', 'related', 'verify', 'confirmed', 'interfaceOnly', 'live', 'source', 'hints', 'hoverCard']) $('#' + id).addEventListener('change', save);
 // the card on underlined text is switched on or off on the checked page right away, without checking it again
@@ -785,21 +888,24 @@ async function refreshTab() {
   let allowed = true;
   try { if (/^https?:/.test(tabUrl)) allowed = await api.permissions.contains({ origins: hostOrigins([tabUrl.split(':')[0]]) }); } catch {}
   $('#auto').checked = !!host && autoSites.includes(host) && allowed;
+  autoErr = ''; showAuto();
   $('#ignoreSite').disabled = !host; $('#markedSite').disabled = !host;
   syncIgnoreBoxes();
   lastLearned = []; showLearned(); renderLearned();
+  ignoredLast = null; showIgnored();
   result = null; cursor = -1; render();
   if (isPdf) return; // PDFs are checked on demand
   try { // restore results if this page was already checked
     const s = await send({ type: 'status' });
     if (s?.result) { result = s.result; setLang(result.requested || result.lang); render(); }
+    if (s?.autoError && $('#auto').checked) { autoErr = s.autoError; showAuto(); } // the full error is in the page's console
   } catch {}
 }
 
 // Decisions made on the page (the card on underlined text) are saved by the page script: keep this window's copy of the lists in step.
 api.storage.onChanged?.addListener((ch, area) => {
   if (area !== 'local') return;
-  if (ch.ignore?.newValue) ign = { global: ch.ignore.newValue.global || [], sites: ch.ignore.newValue.sites || {} };
+  if (ch.ignore?.newValue) ign = normIgnore(ch.ignore.newValue);
   if (ch.marked?.newValue) marked = { global: ch.marked.newValue.global || [], sites: ch.marked.newValue.sites || {} };
   if (ch.ignore || ch.marked) syncIgnoreBoxes();
 });
@@ -819,7 +925,7 @@ if (api.sidePanel && !IS_PANEL) {
   const d = await api.storage.local.get(['opts', 'ignore', 'autoSites', 'learn', 'marked']);
   autoSites = d.autoSites || [];
   if (L) mem = L.loadMemory(d.learn);
-  ign = d.ignore || { global: d.opts?.ignore || [], sites: {} };
+  ign = normIgnore(d.ignore || { global: d.opts?.ignore || [], sites: {} });
   marked = { global: d.marked?.global || [], sites: d.marked?.sites || {} };
   const o = d.opts || {};
   setLang(o.lang || 'auto');

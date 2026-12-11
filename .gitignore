@@ -3,3 +3,5 @@ test/e2e/shots/
 graphify-out/
 
 firefox-build/
+playwright-report/
+test-results/

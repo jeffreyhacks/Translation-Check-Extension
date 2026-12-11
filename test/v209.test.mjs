@@ -114,5 +114,41 @@ const list = (r) => JSON.stringify(r.issues.map((i) => [i.verdict, i.text, i.rea
   t('de: English text is labelled English, not Italian', de.verdicts[0].v === 'bad' && de.verdicts[0].detected === 'en', JSON.stringify(de.verdicts[0]));
 }
 
+// ---------- 2.0.9 bugs: ignores belong to a language; auto check runs and reports a failure ----------
+{
+  const base = await scan('de.html', 'de');
+  const target = base.issues.find((i) => i.text === 'Add to cart');
+  t('lang ignore 209 page: "Add to cart" is listed on the German check', !!target, JSON.stringify(base.issues.map((i) => i.text)));
+  const de = await scan('de.html', 'de', { ignoreLangs: { de: ['Add to cart'] } });
+  t('lang ignore 209 page: ignored for German, it is hidden on the German check and counted', !de.issues.some((i) => i.text === 'Add to cart') && de.ignored.some((i) => i.text === 'Add to cart' && i.byUser) && de.stats.userIgnoredN >= 1, JSON.stringify(de.stats));
+  const fr = await scan('de.html', 'de', { ignoreLangs: { fr: ['Add to cart'] } });
+  t('lang ignore 209 page: ignored for French only, it is still listed on the German check', fr.issues.some((i) => i.text === 'Add to cart') && !fr.stats.userIgnoredN, JSON.stringify(fr.stats));
+  const all = await scan('de.html', 'de', { ignore: ['Add to cart'] });
+  t('lang ignore 209 page: the all-language list still hides it', !all.issues.some((i) => i.text === 'Add to cart'));
+  const auto = await scan('de.html', 'auto', { ignoreLangs: { de: ['Add to cart'], en: ['Sign in'] } });
+  t('lang ignore 209 page: with "Page’s own language" the list for the language found is used', auto.lang === 'de' && !auto.issues.some((i) => i.text === 'Add to cart') && auto.issues.some((i) => i.text === 'Sign in'), JSON.stringify([auto.lang, auto.issues.map((i) => i.text)]));
+}
+{
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const storage = { autoSites: ['knowledge-harvestor.example.com'], ignore: { global: [], sites: {}, langs: { de: { global: [], sites: { 'knowledge-harvestor.example.com': ['Sign in'] } } } } };
+  const h = loadNew(fixture('de.html'), { url: 'https://knowledge-harvestor.example.com/admin/users', storage });
+  await sleep(1200 + 4000);
+  let st = await h.call({ type: 'status' });
+  for (let k = 0; k < 20 && !st.result; k++) { await sleep(500); st = await h.call({ type: 'status' }); }
+  t('auto 209 page: a site switched on before any setting was saved is checked automatically', !!st.result && st.result.lang === 'de' && !st.autoError, JSON.stringify(st).slice(0, 200));
+  t('auto 209 page: the result says when it was checked and tells an open popup', typeof st.result?.checkedAt === 'number' && h.bgCalls.results >= 1, JSON.stringify(h.bgCalls));
+  t('auto 209 page: the automatic check uses the ignore list for the language checked', st.result && !st.result.issues.some((i) => i.text === 'Sign in') && st.result.issues.some((i) => i.text === 'Add to cart'));
+  const logged = [];
+  const bad = loadNew(fixture('de.html'), { url: 'https://knowledge-harvestor.example.com/admin/users', storage: { autoSites: ['knowledge-harvestor.example.com'], opts: { lang: 'de' } },
+    extra: (w) => { delete w.Highlight; w.console.error = (...a) => logged.push(a.map(String).join(' ')); } });
+  await sleep(1600);
+  const sb = await bad.call({ type: 'status' });
+  t('auto 209 page: a failed automatic check is kept for the popup', !sb.result && /too old/.test(sb.autoError || ''), JSON.stringify(sb));
+  t('auto 209 page: and written in full to the console', logged.some((l) => /\[Translation Check\] Auto check couldn’t check this page/.test(l) && /too old/.test(l)), JSON.stringify(logged));
+  const off = loadNew(fixture('de.html'), { url: 'https://other.example.com/', storage: { autoSites: ['knowledge-harvestor.example.com'], opts: { lang: 'de' } } });
+  await sleep(1600);
+  t('auto 209 page: other sites are not checked', !(await off.call({ type: 'status' })).result);
+}
+
 console.log(`\n2.0.9: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
